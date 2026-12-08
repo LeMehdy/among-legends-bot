@@ -8,7 +8,7 @@ from dataclasses import replace
 
 _RAW_CONFIG = load_config(Path(__file__).parents[2] / "config" / "roles.yaml")
 # Ces tests vérifient les minuteurs "réels" : on force le mode test à off, quelle que soit la valeur du YAML.
-CONFIG = replace(_RAW_CONFIG, rules=replace(_RAW_CONFIG.rules, test_mode=False))
+CONFIG = replace(_RAW_CONFIG, rules=replace(_RAW_CONFIG.rules, test_mode=False), side_quests=replace(_RAW_CONFIG.side_quests, puppet=replace(_RAW_CONFIG.side_quests.puppet, chance=0)))
 TEST_CONFIG = replace(_RAW_CONFIG, rules=replace(_RAW_CONFIG.rules, test_mode=True, test_interval_seconds=30))
 
 
@@ -37,11 +37,11 @@ def game_with(seed=44, **roles):
     for p in g.players: p.role_id,p.target_id="serpentin",None
     for uid,role in roles.items():
         p=g.player(int(uid)); p.role_id=role
-        if role=="marionnettiste": p.target_id=2 if int(uid)!=2 else 3
+        if role=="marionnettiste": g._puppeteer_id=int(uid); g._puppet_id=2 if int(uid)!=2 else 3
     g.start_match(100.0,random.Random(seed))
     return g
 
-def test_puppet_text_limit_count_no_cooldown_and_counter_moves_with_role():
+def test_puppet_text_limit_count_no_cooldown_and_quest_does_not_transfer():
     g=game_with(**{"1":"marionnettiste"})
     ev=g.puppet_order(1,"  fais un petit pas  ",100)
     assert ev.order=="fais un petit pas" and ev.recipient_id==2 and "J1" not in ev.text
@@ -53,7 +53,8 @@ def test_puppet_text_limit_count_no_cooldown_and_counter_moves_with_role():
     h=game_with(**{"1":"voleur","3":"marionnettiste"})
     h.puppet_order(3,"avant",100)
     h.steal_role(1,3,100)
-    assert h.orders_sent(1)==1 and h.puppet_order(1,"apres",101).recipient_id==2
+    assert h.orders_sent(3)==1 and h.orders_sent(1)==0
+    with pytest.raises(GameError): h.puppet_order(1,"apres",101)
 
 def test_puppet_suggestions_distinct_and_role_gated():
     g=game_with(**{"1":"marionnettiste"})

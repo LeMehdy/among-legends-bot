@@ -1,9 +1,11 @@
 import random
 from pathlib import Path
 import pytest
+from dataclasses import replace
 from game.engine import Game, GameError, Phase, load_config, parse_config, ConfigError
 
-CONFIG = load_config(Path(__file__).parents[2] / "config" / "roles.yaml")
+_BASE_CONFIG = load_config(Path(__file__).parents[2] / "config" / "roles.yaml")
+CONFIG = replace(_BASE_CONFIG, side_quests=replace(_BASE_CONFIG.side_quests, puppet=replace(_BASE_CONFIG.side_quests.puppet, chance=0)))
 
 def make_game(**roles):
     g = Game(CONFIG, 1)
@@ -19,7 +21,7 @@ def guesses(role="serpentin"):
 
 def ready(g, votes=None):
     g.start_vote()
-    for i in range(1, 6): g.submit_vote(i, votes.get(i, {j: "serpentin" for j in range(1,6) if j != i}) if votes else {j: "serpentin" for j in range(1,6) if j != i})
+    for i in range(1, 6): g.submit_vote(i, votes.get(i, {j: "serpentin" for j in range(1,6) if j != i}) if votes else {j: "serpentin" for j in range(1,6) if j != i}, side_guess=0)
     for i in range(1, 6):
         if g.player(i).role_id != "escroc": g.declare_objective(i, True)
     g.set_match_result(True)
@@ -30,8 +32,8 @@ def test_vote_validation_replacement_and_phase():
     with pytest.raises(GameError): g.submit_vote(1, {1:"serpentin",2:"serpentin",3:"serpentin",4:"serpentin"})
     with pytest.raises(GameError): g.submit_vote(1, {2:"bogus",3:"serpentin",4:"serpentin",5:"serpentin"})
     with pytest.raises(GameError): g.submit_vote(1, {2:"vole",3:"serpentin",4:"serpentin",5:"serpentin"})
-    g.submit_vote(1,{2:"serpentin",3:"serpentin",4:"serpentin",5:"serpentin"})
-    g.submit_vote(1,{2:"imposteur",3:"serpentin",4:"serpentin",5:"serpentin"})
+    g.submit_vote(1,{2:"serpentin",3:"serpentin",4:"serpentin",5:"serpentin"},side_guess=0)
+    g.submit_vote(1,{2:"imposteur",3:"serpentin",4:"serpentin",5:"serpentin"},side_guess=0)
     assert g.missing_voters()==[2,3,4,5] and not g.all_voted()
     h=make_game()
     with pytest.raises(GameError): h.submit_vote(1,{})
@@ -40,7 +42,7 @@ def test_results_require_inputs_and_escroc_auto():
     g=make_game(**{"1":"escroc"}); g.start_vote()
     with pytest.raises(GameError): g.declare_objective(1,True)
     with pytest.raises(GameError): g.show_results()
-    for i in range(1,6): g.submit_vote(i,{j:"serpentin" for j in range(1,6) if j!=i})
+    for i in range(1,6): g.submit_vote(i,{j:"serpentin" for j in range(1,6) if j!=i},side_guess=0)
     for i in range(2,6): g.declare_objective(i,True)
     with pytest.raises(GameError): g.show_results()
     g.set_match_result(True); g.show_results()
@@ -55,12 +57,12 @@ def test_scoring_majority_steal_and_loss():
     g.start_vote()
     # 3 of 4 correctly identify player 1 through either initial or final role.
     for voter in range(1,6):
-        g.submit_vote(voter,{target: ("voleur" if voter in (2,3,4) and target==1 else "serpentin") for target in range(1,6) if target!=voter})
+        g.submit_vote(voter,{target: ("voleur" if voter in (2,3,4) and target==1 else "serpentin") for target in range(1,6) if target!=voter},side_guess=0)
     for i in (1,2,3,5): g.declare_objective(i, i != 2)
     g.set_match_result(False); g.show_results()
     result={p.user_id:p for p in g.compute_results().players}
     assert result[1].correct_guesses==3 and result[1].unmasked
-    assert result[2].total==-2
+    assert result[2].total==-1
     assert result[1].initial_role_id=="voleur" and result[1].final_role_id=="double_face"
     assert [r.total for r in g.compute_results().ranking] == sorted([r.total for r in result.values()],reverse=True)
 
@@ -76,7 +78,7 @@ def score_game(roles, votes, objectives=None, won=True):
     g = make_game(**{str(i): role for i, role in enumerate(roles, 1)})
     g.start_vote()
     for voter in range(1, 6):
-        g.submit_vote(voter, votes[voter])
+        g.submit_vote(voter, votes[voter], side_guess=0)
     objectives = objectives or {}
     for i in range(1, 6):
         if g.player(i).role_id not in CONFIG.scoring.auto_objectives:
@@ -174,7 +176,7 @@ def test_steal_guess_aliases_victim_initial_role_and_final_role_scoring():
     votes[4][2] = "imposteur"  # victim is identifiable by initial role
     votes[5][2] = "imposteur"
     g.start_vote()
-    for i in range(1, 6): g.submit_vote(i, votes[i])
+    for i in range(1, 6): g.submit_vote(i, votes[i], side_guess=0)
     for i in (1, 2, 3, 4, 5): g.declare_objective(i, False)
     g.set_match_result(True); g.show_results()
     result = {p.user_id: p for p in g.compute_results().players}
@@ -202,9 +204,9 @@ def test_full_five_player_score_totals_and_name_tiebreak():
         # Prefer actual voters and update only enough entries to get the specified count.
         for voter in eligible[:count]: votes[voter][target] = role
     results, result = score_game(roles, votes, {1: True, 3: True, 4: False, 5: True}, won=False)
-    expected = {1: 6, 2: 0, 3: 1, 4: 1, 5: 5}
+    expected = {1: 7, 2: 1, 3: 2, 4: 2, 5: 6}
     assert {uid: player.total for uid, player in results.items()} == expected
-    assert [(p.total, p.name) for p in result.ranking] == [(6, "J1"), (5, "J5"), (1, "J3"), (1, "J4"), (0, "J2")]
+    assert [(p.total, p.name) for p in result.ranking] == [(7, "J1"), (6, "J5"), (2, "J3"), (2, "J4"), (1, "J2")]
 
 
 def test_each_score_line_has_configured_nonempty_message():

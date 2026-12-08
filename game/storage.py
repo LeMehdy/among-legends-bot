@@ -79,6 +79,11 @@ MIGRATIONS = [
     CREATE INDEX idx_game_players_user_id ON game_players(user_id);
     CREATE INDEX idx_games_season_id ON games(season_id);
     """,
+    """
+    ALTER TABLE games ADD COLUMN puppeteer_id INTEGER;
+    ALTER TABLE games ADD COLUMN puppet_id INTEGER;
+    CREATE TABLE side_guesses(game_id INTEGER NOT NULL REFERENCES games(id), voter_id INTEGER NOT NULL, guessed_id INTEGER NOT NULL, correct INTEGER NOT NULL);
+    """,
 ]
 
 
@@ -163,7 +168,7 @@ class Storage:
             else:
                 season_id = row["id"]
             won = int(bool(game._won))
-            cur = await self._db.execute("INSERT INTO games(season_id,guild_id,started_at,ended_at,won) VALUES(?,?,?,?,?)", (season_id, guild_id, start, end, won))
+            cur = await self._db.execute("INSERT INTO games(season_id,guild_id,started_at,ended_at,won,puppeteer_id,puppet_id) VALUES(?,?,?,?,?,?,?)", (season_id, guild_id, start, end, won, game.puppeteer_id, game.puppet_id))
             game_id = cur.lastrowid
             for player in results.players:
                 await self._db.execute("INSERT INTO players(user_id,name,first_seen) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET name=excluded.name", (player.user_id, player.name, start))
@@ -176,6 +181,10 @@ class Storage:
                     target_result = players[target]
                     correct = int(role in (target_result.initial_role_id, target_result.final_role_id))
                     await self._db.execute("INSERT INTO votes VALUES(?,?,?,?,?)", (game_id, voter, target, role, correct))
+            for voter, guessed in game.side_guesses().items():
+                correct = (guessed == game.puppeteer_id if voter == game.puppet_id else
+                           guessed == game.puppet_id if game.side_quest_active else guessed == 0)
+                await self._db.execute("INSERT INTO side_guesses VALUES(?,?,?,?)", (game_id, voter, guessed, int(correct)))
             await self._db.commit()
             return game_id
         except Exception:

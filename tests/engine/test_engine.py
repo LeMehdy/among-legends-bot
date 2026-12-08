@@ -26,7 +26,7 @@ def config_data():
 
 
 def test_real_yaml_loads_nine_roles(config):
-    assert len(config.roles) == 9
+    assert len(config.roles) == 8
     assert config.rules.player_count == 5
     assert config.rules.mandatory_roles == ["imposteur"]
 
@@ -131,7 +131,7 @@ def test_transitions_and_invalid_transitions(config):
         game.show_results()
     game.start_vote()
     for voter in range(1, 6):
-        game.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter})
+        game.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter}, side_guess=0)
     for player in game.players:
         if player.role_id != "escroc":
             game.declare_objective(player.user_id, True)

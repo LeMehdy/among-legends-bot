@@ -36,6 +36,7 @@ class GameConfig:
     roles: dict[str, RoleDef]
     timers: "TimerConfig"
     scoring: "ScoringConfig"
+    side_quests: "SideQuestsConfig"
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class ScoringConfig:
     loss_penalties: dict[str, int]
     auto_objectives: dict[str, str]
     messages: dict[str, str]
+    side_quest: "SideQuestScoring"
 
 
 @dataclass(frozen=True)
@@ -68,10 +70,23 @@ class DroideTimer:
 
 
 @dataclass(frozen=True)
-class MarionnettisteTimer:
+class PuppetQuestConfig:
+    chance: float
     max_orders: int
     max_length: int
     suggestions: tuple[str, ...]
+
+@dataclass(frozen=True)
+class SideQuestsConfig:
+    puppet: PuppetQuestConfig
+
+@dataclass(frozen=True)
+class SideQuestScoring:
+    guess_puppet: int
+    puppet_finds_puppeteer: int
+    puppeteer_hidden: int
+    puppeteer_min_orders: int
+
 
 
 @dataclass(frozen=True)
@@ -87,7 +102,6 @@ class VoleurTimer:
 class TimerConfig:
     double_face: DoubleFaceTimer
     droide: DroideTimer
-    marionnettiste: MarionnettisteTimer
     voleur: VoleurTimer
 
 
@@ -174,7 +188,12 @@ def parse_config(data: dict) -> GameConfig:
         raise ConfigError("timers.double_face.start doit valoir 'random', 'allie' ou 'imposteur'.")
     df_messages = {k: text_list(df_messages, k, "timers.double_face.messages", 4) for k in ("allie", "imposteur")}
     dro = _mapping(_required(raw_timers, "droide", "timers"), "timers.droide")
-    mar = _mapping(_required(raw_timers, "marionnettiste", "timers"), "timers.marionnettiste")
+    raw_sq = _mapping(_required(root, "side_quests", "configuration"), "side_quests")
+    puppet = _mapping(_required(raw_sq, "puppet", "side_quests"), "side_quests.puppet")
+    chance = _required(puppet, "chance", "side_quests.puppet")
+    if type(chance) not in (int, float) or not 0 <= chance <= 1:
+        raise ConfigError("side_quests.puppet.chance doit ?tre un nombre entre 0 et 1.")
+    puppet_cfg = PuppetQuestConfig(float(chance), positive_int(puppet, "max_orders", "side_quests.puppet"), positive_int(puppet, "max_length", "side_quests.puppet"), text_list(puppet, "suggestions", "side_quests.puppet"))
     vol = _mapping(_required(raw_timers, "voleur", "timers"), "timers.voleur")
     start_min = nonnegative_int(vol, "window_start_minute", "timers.voleur")
     end_min = positive_int(vol, "window_end_minute", "timers.voleur")
@@ -193,7 +212,6 @@ def parse_config(data: dict) -> GameConfig:
     timers = TimerConfig(
         DoubleFaceTimer(df_min, df_max, df_start, df_messages),
         DroideTimer(d_first_min, d_first_max, d_every_min, d_every_max, text_list(dro, "orders", "timers.droide", 1)),
-        MarionnettisteTimer(positive_int(mar, "max_orders", "timers.marionnettiste"), positive_int(mar, "max_length", "timers.marionnettiste"), text_list(mar, "suggestions", "timers.marionnettiste", 1)),
         VoleurTimer(start_min, end_min, name, objective, dict(vol_messages)),
     )
     raw_scoring = _mapping(_required(root, "scoring", "configuration"), "scoring")
@@ -218,14 +236,21 @@ def parse_config(data: dict) -> GameConfig:
     message_keys = ("objective_success", "correct_guess", "unmasked_penalty", "undetected_bonus", "loss_penalty", "objective_failed")
     if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in message_keys):
         raise ConfigError("scoring.messages doit fournir un texte non vide pour chaque ligne.")
-    scoring = ScoringConfig(objective_success, correct_guess, unmasked_penalty, tuple(bonus_roles), bonus_points, loss, dict(auto), {k: messages_raw[k] for k in message_keys})
+    sqs = _mapping(_required(raw_scoring, "side_quest", "scoring"), "scoring.side_quest")
+    sq_vals = [positive_int(sqs, key, "scoring.side_quest") for key in ("guess_puppet", "puppet_finds_puppeteer", "puppeteer_hidden")]
+    min_orders = nonnegative_int(sqs, "puppeteer_min_orders", "scoring.side_quest")
+    side_score = SideQuestScoring(*sq_vals, min_orders)
+    side_message_keys = ("side_guess_puppet", "side_puppet_found", "side_puppeteer_hidden")
+    if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in side_message_keys):
+        raise ConfigError("scoring.messages doit fournir les messages de quête bonus.")
+    scoring = ScoringConfig(objective_success, correct_guess, unmasked_penalty, tuple(bonus_roles), bonus_points, loss, dict(auto), {k: messages_raw[k] for k in (*message_keys, *side_message_keys)}, side_score)
     test_mode = game.get("test_mode", False)
     test_interval_seconds = game.get("test_interval_seconds", 30)
     if type(test_mode) is not bool:
         raise ConfigError("game.test_mode doit être un booléen.")
     if type(test_interval_seconds) is not int or test_interval_seconds <= 0:
         raise ConfigError("game.test_interval_seconds doit être un entier supérieur à zéro.")
-    return GameConfig(GameRules(player_count, list(mandatory), unique, test_mode, test_interval_seconds), roles, timers, scoring)
+    return GameConfig(GameRules(player_count, list(mandatory), unique, test_mode, test_interval_seconds), roles, timers, scoring, SideQuestsConfig(puppet_cfg))
 
 
 def load_config(path: str | Path) -> GameConfig:

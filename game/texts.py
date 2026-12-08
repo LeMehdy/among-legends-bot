@@ -46,6 +46,16 @@ def role_dm_text(game, user_id: int, config, texts: Texts) -> str:
     return text
 
 
+def side_quest_dm_text(game, user_id: int, texts: Texts) -> str | None:
+    role = game.side_quest_role(user_id)
+    if role == "puppeteer":
+        puppet = game.player(game.puppet_id).name
+        return texts.get("side_puppeteer_dm", puppet=puppet, max_orders=game.config.side_quests.puppet.max_orders)
+    if role == "puppet":
+        return texts.get("side_puppet_dm")
+    return None
+
+
 def vote_options(game, voter_id: int, config) -> list[tuple[int, str, list[tuple[str, str]]]]:
     roles = [(role_id, role.name) for role_id, role in config.roles.items() if role.enabled]
     return [
@@ -53,6 +63,18 @@ def vote_options(game, voter_id: int, config) -> list[tuple[int, str, list[tuple
         for player in game.players
         if player.user_id != voter_id
     ]
+
+
+def side_options(game, voter_id: int, texts: Texts) -> tuple[str | None, list[tuple[int, str]]]:
+    # Même sans quête active, tout le monde (sauf le marionnettiste) reçoit la question :
+    # sinon on devinerait qu'il n'y a pas de marionnette, et le moteur exige une réponse.
+    question = game.side_question(voter_id)
+    if question is None:
+        return None, []
+    players = [(p.user_id, p.name) for p in game.players if p.user_id != voter_id]
+    if question == "who_is_puppet":
+        return question, players + [(0, texts.get("side_nobody"))]
+    return question, players
 
 
 def status_text(game, texts: Texts) -> str:
@@ -74,6 +96,10 @@ def recap_text(game, results, config, texts: Texts) -> str:
         target = next((p.name for p in game.players if p.user_id == r.target_id), "aucune") if r.target_id else "aucune"
         out.append(texts.get("recap_player", player=r.name, initial=initial, final=final, target=target))
         out.extend(texts.get("score_line", text=line.text, points=line.points) for line in r.lines)
+    if results.puppeteer_id is None:
+        out.append(texts.get("recap_no_puppet"))
+    else:
+        out.append(texts.get("recap_puppet", puppeteer=game.player(results.puppeteer_id).name, puppet=game.player(results.puppet_id).name))
     out.append(texts.get("ranking_title"))
     out.extend(texts.get("rank_line", medal=medals[i] if i < 3 else f"{i+1}.", player=r.name, points=r.total) for i, r in enumerate(results.ranking))
     return "\n".join(out)

@@ -12,7 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from game.engine import Game, GameError, Phase, load_config
-from game.texts import Texts, lobby_text, recap_text, role_dm_text, status_text, vote_options
+from game.texts import Texts, lobby_text, recap_text, role_dm_text, side_options, side_quest_dm_text, status_text, vote_options
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGGER = logging.getLogger(__name__)
@@ -58,8 +58,6 @@ class GameCog(commands.Cog):
             return False
 
     def role_view_for(self, role_id):
-        if role_id == "marionnettiste":
-            return RoleView(self, role_id)
         if role_id == "voleur":
             return RoleView(self, role_id)
         return None
@@ -142,6 +140,9 @@ class GameCog(commands.Cog):
                 continue
             content = role_dm_text(self.game, player.user_id, self.config, self.texts)
             if not await self.send_dm(player.user_id, content, self.role_view_for(player.role_id)):
+                failures.append(player.user_id)
+            side_text = side_quest_dm_text(self.game, player.user_id, self.texts)
+            if side_text is not None and not await self.send_dm(player.user_id, side_text, OrderView(self) if self.game.side_quest_role(player.user_id) == "puppeteer" else None):
                 failures.append(player.user_id)
         return failures
 
@@ -383,7 +384,9 @@ class VoteView(BaseView):
             select.callback = select_callback
             self.selects[target_id] = select
             self.add_item(select)
-        button = discord.ui.Button(label=cog.say("validate_vote"), style=discord.ButtonStyle.primary, row=4)
+        # Posée même si la quête n'a pas lieu (secret) ; seul le marionnettiste n'a pas de question.
+        self.question = cog.game.side_question(voter_id)
+        button = discord.ui.Button(label=cog.say("validate_vote_side" if self.question else "validate_vote"), style=discord.ButtonStyle.primary, row=4)
         button.callback = self.validate
         self.add_item(button)
 
@@ -394,9 +397,12 @@ class VoteView(BaseView):
             await interaction.response.send_message(self.cog.say("vote_missing", players=", ".join(missing)), ephemeral=True)
             return
         try:
-            self.cog.game.submit_vote(self.voter_id, self.choices)
-            await interaction.response.send_message(self.cog.say("vote_saved"), ephemeral=True)
-            await self.cog.update_status()
+            if self.question:
+                await interaction.response.send_message(view=SideQuestView(self.cog, self.voter_id, self.choices), ephemeral=True)
+            else:
+                self.cog.game.submit_vote(self.voter_id, self.choices, None)
+                await interaction.response.send_message(self.cog.say("vote_saved"), ephemeral=True)
+                await self.cog.update_status()
         except GameError as error:
             await self.cog.error(interaction, str(error))
 
@@ -427,11 +433,7 @@ class ObjectiveView(BaseView):
 class RoleView(BaseView):
     def __init__(self, cog, role_id):
         super().__init__(cog)
-        if role_id == "marionnettiste":
-            self.order_button.label = cog.say("order")
-            self.ideas_button.label = cog.say("ideas")
-            self.remove_item(self.steal_button)
-        elif role_id == "voleur":
+        if role_id == "voleur":
             self.steal_button.label = cog.say("steal")
             self.remove_item(self.order_button)
             self.remove_item(self.ideas_button)
@@ -456,6 +458,54 @@ class RoleView(BaseView):
         options = [discord.SelectOption(label=player.name, value=str(player.user_id)) for player in self.cog.game.players if player.user_id != interaction.user.id]
         await interaction.response.send_message(self.cog.say("choose_victim"), view=StealView(self.cog, options), ephemeral=True)
 
+
+class OrderView(BaseView):
+    def __init__(self, cog):
+        super().__init__(cog)
+        self.order_button.label = cog.say("order")
+        self.ideas_button.label = cog.say("ideas")
+
+    @discord.ui.button(label="order")
+    async def order_button(self, interaction, button):
+        await interaction.response.send_modal(OrderModal(self.cog))
+
+    @discord.ui.button(label="ideas")
+    async def ideas_button(self, interaction, button):
+        try:
+            suggestions = self.cog.game.suggest_puppet_orders(interaction.user.id)
+            await interaction.response.send_message(self.cog.say("ideas_title"), view=IdeasView(self.cog, suggestions), ephemeral=True)
+        except GameError as error:
+            await self.respond_error(interaction, str(error))
+
+
+class SideQuestView(BaseView):
+    def __init__(self, cog, voter_id, choices):
+        super().__init__(cog, timeout=600)
+        self.voter_id, self.choices = voter_id, dict(choices)
+        self.question, options = side_options(cog.game, voter_id, cog.texts)
+        previous = cog.game.side_guesses().get(voter_id)
+        self.guess = previous
+        self.select = discord.ui.Select(placeholder=cog.say(self.question), options=[discord.SelectOption(label=name, value=str(uid), default=uid == previous) for uid, name in options], min_values=1, max_values=1, row=0)
+        self.select.callback = self.choose
+        self.add_item(self.select)
+        button = discord.ui.Button(label=cog.say("validate_side"), style=discord.ButtonStyle.primary, row=1)
+        button.callback = self.validate
+        self.add_item(button)
+
+    async def choose(self, interaction):
+        self.guess = int(self.select.values[0])
+        await interaction.response.defer()
+
+    async def validate(self, interaction):
+        if self.guess is None:
+            await interaction.response.send_message(self.cog.say("choose_side"), ephemeral=True)
+            return
+        try:
+            self.cog.game.submit_vote(self.voter_id, self.choices, self.guess)
+            await interaction.response.send_message(self.cog.say("vote_saved"), ephemeral=True)
+            await self.cog.update_status()
+        except GameError as error:
+            await self.cog.error(interaction, str(error))
 
 class OrderModal(discord.ui.Modal):
     def __init__(self, cog):

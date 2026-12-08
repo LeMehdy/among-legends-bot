@@ -43,6 +43,9 @@ class Game:
         self._due_index = {"double_face": 0, "droide": 0, "voleur": 0}
         self._droid_cycle: list[str] = []
         self._puppet_orders: dict[int, int] = {}
+        self._puppeteer_id: int | None = None
+        self._puppet_id: int | None = None
+        self._side_guesses: dict[int, int] = {}
         self._stolen = False
         self._role_state: dict[int, dict] = {}
         self._double_times: list[float] = []
@@ -106,6 +109,23 @@ class Game:
             if self.config.roles[role_id].target == "other_player":
                 player.target_id = rng.choice([p.user_id for p in self.players if p.user_id != player.user_id])
         self.phase = Phase.ROLES_ASSIGNED
+        if rng.random() < self.config.side_quests.puppet.chance:
+            self._puppeteer_id, self._puppet_id = rng.sample([p.user_id for p in self.players], 2)
+
+    @property
+    def puppeteer_id(self): return self._puppeteer_id
+    @property
+    def puppet_id(self): return self._puppet_id
+    @property
+    def side_quest_active(self): return self._puppeteer_id is not None
+
+    def side_quest_role(self, user_id):
+        self.player(user_id)
+        return "puppeteer" if user_id == self._puppeteer_id else "puppet" if user_id == self._puppet_id else None
+
+    def side_question(self, voter_id):
+        role = self.side_quest_role(voter_id)
+        return None if role == "puppeteer" else "who_is_puppeteer" if role == "puppet" else "who_is_puppet"
 
     def _transition(self, expected: Phase, target: Phase, message: str) -> None:
         if self.phase is not expected:
@@ -129,7 +149,7 @@ class Game:
             delta = interval if self.config.rules.test_mode else self._rng.uniform(dro.every_min_minutes * 60, dro.every_max_minutes * 60)
             self._droid_times.append(self._droid_times[-1] + delta)
         for p in self.players:
-            self._role_state[p.user_id] = {"allegiance": self._double_start, "orders_sent": 0}
+            self._role_state[p.user_id] = {"allegiance": self._double_start}
 
     def start_debate(self) -> None:
         self._transition(Phase.IN_GAME, Phase.DEBATE, "Le débat ne peut commencer qu'après la partie.")
@@ -159,7 +179,7 @@ class Game:
     def missing_declarations(self) -> list[int]:
         return [p.user_id for p in self.players if p.role_id not in self.config.scoring.auto_objectives and p.user_id not in self._objectives]
 
-    def submit_vote(self, voter_id: int, guesses: dict[int, str]) -> None:
+    def submit_vote(self, voter_id: int, guesses: dict[int, str], side_guess: int | None = None) -> None:
         if self.phase is not Phase.VOTE:
             raise GameError("Le vote est disponible uniquement pendant la phase VOTE.")
         self.player(voter_id)
@@ -168,7 +188,18 @@ class Game:
             raise GameError("Le vote doit contenir exactement les autres joueurs.")
         if any(not isinstance(r, str) or r not in self.config.roles or not self.config.roles[r].enabled for r in guesses.values()):
             raise GameError("Le vote contient un rôle inconnu ou non devinable.")
+        question = self.side_question(voter_id)
+        if question is None:
+            if side_guess is not None: raise GameError("Le marionnettiste ne peut pas répondre à la question bonus.")
+        elif question == "who_is_puppeteer":
+            if type(side_guess) is not int or side_guess == 0 or side_guess == voter_id or side_guess not in expected:
+                raise GameError("La marionnette doit désigner un autre joueur comme marionnettiste.")
+        elif type(side_guess) is not int or (side_guess != 0 and side_guess not in expected):
+            raise GameError("Désignez un autre joueur ou 0 pour personne.")
         self._votes[voter_id] = dict(guesses)
+        if side_guess is not None: self._side_guesses[voter_id] = side_guess
+
+    def side_guesses(self): return dict(self._side_guesses)
 
     def missing_voters(self) -> list[int]:
         return [p.user_id for p in self.players if p.user_id not in self._votes]
@@ -203,8 +234,14 @@ class Game:
             if unmasked: add("unmasked_penalty", cfg.unmasked_penalty)
             elif p.role_id in cfg.undetected_roles: add("undetected_bonus", cfg.undetected_bonus)
             if not self._won and p.role_id in cfg.loss_penalties: add("loss_penalty", cfg.loss_penalties[p.role_id])
+            if self.side_question(p.user_id) == "who_is_puppet" and self._side_guesses.get(p.user_id) == (self._puppet_id if self.side_quest_active else 0):
+                add("side_guess_puppet", cfg.side_quest.guess_puppet)
+            if p.user_id == self._puppet_id and self._side_guesses.get(p.user_id) == self._puppeteer_id:
+                add("side_puppet_found", cfg.side_quest.puppet_finds_puppeteer)
+            if p.user_id == self._puppeteer_id and (self._side_guesses.get(self._puppet_id) != self._puppeteer_id) and self.orders_sent(p.user_id) >= cfg.side_quest.puppeteer_min_orders:
+                add("side_puppeteer_hidden", cfg.side_quest.puppeteer_hidden)
             rows.append(PlayerResult(p.user_id, p.name, p.initial_role_id, p.role_id, p.target_id, done, unmasked, correct, tuple(lines), sum(x.points for x in lines)))
-        return GameResults(tuple(rows), tuple(sorted(rows, key=lambda x: (-x.total, x.name))))
+        return GameResults(tuple(rows), tuple(sorted(rows, key=lambda x: (-x.total, x.name))), self._puppeteer_id, self._puppet_id)
 
     def cancel(self) -> None:
         if self.phase in (Phase.RESULTS, Phase.CANCELLED):
@@ -276,31 +313,29 @@ class Game:
         return self._double_start if count % 2 == 0 else ("imposteur" if self._double_start == "allie" else "allie")
 
     def orders_sent(self, user_id: int) -> int:
-        return self._role_state.get(user_id, {}).get("orders_sent", 0)
+        return self._puppet_orders.get(user_id, 0) if user_id == self._puppeteer_id else 0
 
     def suggest_puppet_orders(self, user_id: int, k: int = 3) -> list[str]:
-        if self.phase is not Phase.IN_GAME or self.player(user_id).role_id != "marionnettiste":
+        if self.phase is not Phase.IN_GAME or user_id != self._puppeteer_id:
             raise GameError("Seul le marionnettiste peut demander des suggestions en partie.")
-        suggestions = self.config.timers.marionnettiste.suggestions
+        suggestions = self.config.side_quests.puppet.suggestions
         return self._rng.sample(suggestions, min(max(0, k), len(suggestions)))
 
     def puppet_order(self, user_id: int, text: str, now: float) -> PuppetOrder:
         if self.phase is not Phase.IN_GAME:
             raise GameError("Cette action est disponible seulement en partie.")
         p = self.player(user_id)
-        if p.role_id != "marionnettiste":
+        if user_id != self._puppeteer_id:
             raise GameError("Ce joueur n'est pas le marionnettiste.")
-        cfg = self.config.timers.marionnettiste
-        state = self._role_state.setdefault(user_id, {"orders_sent": 0})
-        if state.get("orders_sent", 0) >= cfg.max_orders:
+        cfg = self.config.side_quests.puppet
+        if self.orders_sent(user_id) >= cfg.max_orders:
             raise GameError("Le nombre maximal d'ordres est atteint.")
         if not isinstance(text, str) or not text.strip() or len(text.strip()) > cfg.max_length:
             raise GameError(f"L'ordre doit contenir entre 1 et {cfg.max_length} caractères.")
-        if p.target_id is None:
-            raise GameError("Le marionnettiste n'a pas de cible.")
-        state["orders_sent"] = state.get("orders_sent", 0) + 1
+        if self._puppet_id is None: raise GameError("La quête bonus n'est pas active.")
+        self._puppet_orders[user_id] = self.orders_sent(user_id) + 1
         order = text.strip()
-        return PuppetOrder(p.target_id, f"Le maître du jeu t'ordonne : {order}", order)
+        return PuppetOrder(self._puppet_id, f"Le maître du jeu t'ordonne : {order}", order)
 
     def steal_role(self, user_id: int, target_id: int, now: float) -> RoleStolen:
         if self.phase is not Phase.IN_GAME:

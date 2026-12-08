@@ -34,6 +34,7 @@ async def play(db, day=0, won=True, names=None, first_id=1):
     for i, name in enumerate(names):
         g.join(first_id + i, name)
     g.assign_roles(random.Random(4))
+    g._puppeteer_id = g._puppet_id = None
     for p in g.players:
         p.role_id = p.initial_role_id = "serpentin"
         p.target_id = None
@@ -41,7 +42,7 @@ async def play(db, day=0, won=True, names=None, first_id=1):
     g.start_debate()
     g.start_vote()
     for p in g.players:
-        g.submit_vote(p.user_id, {q.user_id: "serpentin" for q in g.players if q.user_id != p.user_id})
+        g.submit_vote(p.user_id, {q.user_id: "serpentin" for q in g.players if q.user_id != p.user_id}, 0)
     for p in g.players:
         g.declare_objective(p.user_id, True)
     g.set_match_result(won)
@@ -58,12 +59,12 @@ async def count(db, table):
 async def test_migrations_and_file_reopen(file_storage):
     db, path = file_storage
     version = await (await db._db.execute("PRAGMA user_version")).fetchone()
-    assert version[0] == 1
+    assert version[0] == 2
     await play(db)
     await db.close()
     reopened = await Storage.open(str(path))
     assert len(await reopened.history()) == 1
-    assert (await (await reopened._db.execute("PRAGMA user_version")).fetchone())[0] == 1
+    assert (await (await reopened._db.execute("PRAGMA user_version")).fetchone())[0] == 2
     await reopened.close()
 
 
@@ -147,3 +148,44 @@ async def test_history_recent_results_and_achievements(storage):
     assert await storage.unlock_achievement(1, "first", T0, recent[0].game_id)
     assert not await storage.unlock_achievement(1, "first", T0 + timedelta(days=1))
     assert await storage.achievements_of(1) == [("first", T0.isoformat(), recent[0].game_id)]
+
+
+async def test_v1_database_migrates_to_v2(tmp_path):
+    import aiosqlite
+    from game.storage import MIGRATIONS
+    path = tmp_path / "v1.sqlite"
+    db = await aiosqlite.connect(path)
+    await db.executescript(MIGRATIONS[0])
+    await db.execute("PRAGMA user_version=1")
+    await db.commit()
+    await db.close()
+    storage = await Storage.open(str(path))
+    assert (await (await storage._db.execute("PRAGMA user_version")).fetchone())[0] == 2
+    columns = {row[1] for row in await (await storage._db.execute("PRAGMA table_info(games)")).fetchall()}
+    assert {"puppeteer_id", "puppet_id"} <= columns
+    assert await (await storage._db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='side_guesses'")).fetchone()
+    await storage.close()
+
+
+async def test_record_game_saves_active_side_quest(file_storage):
+    db, _ = file_storage
+    g = Game(CONFIG, 1)
+    for i in range(1, 6): g.join(i, f"J{i}")
+    g.assign_roles(random.Random(4))
+    g._puppeteer_id, g._puppet_id = 1, 2
+    for p in g.players:
+        p.role_id = p.initial_role_id = "serpentin"
+        p.target_id = None
+    g.start_match(0, random.Random(5)); g.start_debate(); g.start_vote()
+    for p in g.players:
+        side = 1 if p.user_id == 2 else 2
+        if p.user_id == 1: side = None
+        g.submit_vote(p.user_id, {q.user_id: "serpentin" for q in g.players if q.user_id != p.user_id}, side)
+    for p in g.players: g.declare_objective(p.user_id, True)
+    g.set_match_result(True); g.show_results(); results = g.compute_results()
+    gid = await db.record_game(g, results, 42, T0, T0 + timedelta(minutes=30))
+    row = await (await db._db.execute("SELECT puppeteer_id,puppet_id FROM games WHERE id=?", (gid,))).fetchone()
+    assert tuple(row) == (1, 2)
+    guesses = await (await db._db.execute("SELECT voter_id,guessed_id,correct FROM side_guesses WHERE game_id=?", (gid,))).fetchall()
+    assert len(guesses) == 4
+    assert all(r[2] == 1 for r in guesses)

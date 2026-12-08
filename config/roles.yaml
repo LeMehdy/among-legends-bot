@@ -62,14 +62,6 @@ roles:
     enabled: true
     mj_intro: 'Tu es l''escroc : brouille les pistes, parle en énigmes et vends du
       sable au désert.'
-  marionnettiste:
-    name: Marionnettiste
-    objective: Le bot t'a désigné une marionnette ; il lui relaie anonymement tes
-      ordres. Gagne si au moins 3 ordres sont exécutés ET ton équipe gagne.
-    target: other_player
-    enabled: true
-    mj_intro: Tu es le marionnettiste. Tire les ficelles en secret, petit poulpe du
-      contrôle à distance.
   voleur:
     name: Voleur
     objective: Une fois, entre la minute 8 et 15, tu peux échanger ton rôle avec un
@@ -121,7 +113,23 @@ timers:
     - Attends un instant près d’un mur, réunion stratégique.
     - Lance une emote si tu en as une, conférence de presse.
     - Tape une fois une jungle neutre puis reprends ta route.
-  marionnettiste:
+  voleur:
+    window_start_minute: 0
+    window_end_minute: 15
+    victim_role_name: Volé
+    victim_objective: Gagne la partie avec ton équipe. Le braquage est terminé, retourne
+      à la file avec dignité.
+    messages:
+      window_open: La fenêtre du vol est ouverte. Le maître du jeu sort son masque
+        de pigeon fiscal.
+      window_close: La fenêtre du vol se referme. Le pigeon range son trench-coat.
+      victim: 'Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant
+        Volé : gagne avec ton équipe.'
+
+
+side_quests:
+  puppet:
+    chance: 0.5
     max_orders: 5
     max_length: 200
     suggestions:
@@ -135,18 +143,7 @@ timers:
     - Place une ward dans un endroit que tu traverses déjà
     - Fais un ping danger sur un lieu parfaitement tranquille
     - Regarde la minimap trois fois, le conseil des pixels l’exige
-  voleur:
-    window_start_minute: 0
-    window_end_minute: 15
-    victim_role_name: Volé
-    victim_objective: Gagne la partie avec ton équipe. Le braquage est terminé, retourne
-      à la file avec dignité.
-    messages:
-      window_open: La fenêtre du vol est ouverte. Le maître du jeu sort son masque
-        de pigeon fiscal.
-      window_close: La fenêtre du vol se referme. Le pigeon range son trench-coat.
-      victim: 'Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant
-        Volé : gagne avec ton équipe.'
+
 
 scoring:
   side_quest:
@@ -171,3 +168,6 @@ scoring:
     undetected_bonus: "Intouchable, aura +1000."
     loss_penalty: "Défaite, la honte cosmique."
     objective_failed: "Objectif raté, angle mort."
+    side_guess_puppet: "Bonne intuition sur la marionnette."
+    side_puppet_found: "La marionnette a démasqué son marionnettiste."
+    side_puppeteer_hidden: "Le marionnettiste est resté caché."
