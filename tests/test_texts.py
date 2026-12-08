@@ -42,6 +42,21 @@ def test_role_dm_shows_real_target_name_only_for_target_roles():
         assert "cible" not in text.lower() and "marionnette :" not in text and "Juliette :" not in text
 
 
+def test_dynamic_text_keys_exist():
+    """Clés construites à l'exécution (invisibles pour le test par regex)."""
+    data = yaml.safe_load((ROOT / "config" / "mj.yaml").read_text(encoding="utf-8"))["texts"]
+    dynamic = [f"side_question_{q}" for q in ("who_is_puppet", "who_is_puppeteer")]
+    dynamic += [f"phase_{phase.name.lower()}" for phase in __import__("game.engine", fromlist=["Phase"]).Phase]
+    dynamic += [f"panel_{phase.name.lower()}" for phase in __import__("game.engine", fromlist=["Phase"]).Phase]
+    dynamic += [f"role_emoji_{role}" for role in CONFIG.roles] + ["role_emoji_default", "role_emoji_vole"]
+    dynamic += ["event_droid_title", "event_double_title", "event_thief_title", "event_puppet_title", "event_stolen_title"]
+    dynamic += ["validate_vote", "validate_vote_side", "sent", "puppet_dm_failed", "all_roles_received", "still_unreachable"]
+    dynamic += ["join", "leave", "draw", "cancel", "launch", "resend", "my_role", "finish", "win", "loss",
+                "objective", "start_vote", "vote", "nudge", "results"]
+    missing = [key for key in dynamic if key not in data]
+    assert not missing, f"clés absentes de mj.yaml : {missing}"
+
+
 def test_missing_key_and_seeded_variants():
     texts = Texts({"x": ["un", "deux"]}, random.Random(2))
     assert texts.get("x") in {"un", "deux"}
@@ -100,10 +115,10 @@ def test_side_quest_dm_names_only_puppeteer_and_returns_none_for_others():
 def test_recap_has_active_or_inactive_side_quest():
     texts = Texts.load(ROOT / "config" / "mj.yaml", random.Random(1))
     game, results = finished_game()
-    assert "Pas de marionnette" in recap_text(game, results, CONFIG, texts)
+    assert texts.get("recap_no_puppet") in recap_text(game, results, CONFIG, texts)
     game._puppeteer_id, game._puppet_id = 1, 2
     results = game.compute_results()
-    assert "J1 tirait les ficelles de J2" in recap_text(game, results, CONFIG, texts)
+    assert texts.get("recap_puppet", puppeteer="J1", puppet="J2") in recap_text(game, results, CONFIG, texts)
 
 
 def test_side_options_for_puppet_puppeteer_and_other():
@@ -113,14 +128,14 @@ def test_side_options_for_puppet_puppeteer_and_other():
     game.assign_roles(random.Random(4))
     game._puppeteer_id, game._puppet_id = 1, 2
     question, options = side_options(game, 3, texts)
-    assert question == "who_is_puppet" and options == [(1, "J1"), (2, "J2"), (4, "J4"), (5, "J5"), (0, "Personne")]
+    assert question == "who_is_puppet" and options == [(1, "J1"), (2, "J2"), (4, "J4"), (5, "J5"), (0, texts.get("side_nobody"))]
     question, options = side_options(game, 2, texts)
     assert question == "who_is_puppeteer" and options == [(1, "J1"), (3, "J3"), (4, "J4"), (5, "J5")]
     assert side_options(game, 1, texts) == (None, [])  # le marionnettiste n'a pas de question
     # Quête inactive : la question est quand même posée (secret), avec l'option « Personne »
     game._puppeteer_id = game._puppet_id = None
     question, options = side_options(game, 3, texts)
-    assert question == "who_is_puppet" and (0, "Personne") in options
+    assert question == "who_is_puppet" and (0, texts.get("side_nobody")) in options
 
 
 def test_panel_has_correct_phase_title_color_description_and_player_list():
@@ -152,10 +167,14 @@ def test_panel_indicators_timestamp_dm_failures_and_never_leaks_roles_or_votes()
     game._objectives = {game.players[0].user_id: False}
     game.players[-1].role_id = "escroc"
     body = panel_spec(game, texts).fields[0][1]
-    assert "✅ ⏳" in body and "⏳ ⏳" in body and f"🤖 ⏳" in body
+    # Débat : seulement l'indicateur d'objectif (déclaré ✅ même si raté, attente ⏳, automatique 🤖)
+    assert "J1 — 📝 ✅" in body and "J2 — 📝 ⏳" in body and "J5 — 📝 🤖" in body
+    assert "🗳️" not in body
     assert "Raté" not in body and all(role_id not in body for role_id in CONFIG.roles)
     game.phase = Phase.VOTE
     game._votes = {game.players[0].user_id: {game.players[1].user_id: "imposteur"}}
+    vote_body = panel_spec(game, texts).fields[0][1]
+    assert "J1 — 📝 ✅  🗳️ ✅" in vote_body and "J2 — 📝 ⏳  🗳️ ⏳" in vote_body
     body = panel_spec(game, texts, dm_failures=(22, 33)).description + panel_spec(game, texts, dm_failures=(22, 33)).fields[0][1]
     assert "<@22>" in body and "<@33>" in body
     assert all(role_id not in body for role_id in CONFIG.roles)
@@ -170,7 +189,7 @@ def test_role_embed_roméo_others_and_stolen_role():
     game.player(1).role_id, game.player(1).target_id = "romeo", 3
     romeo = role_dm_spec(game, 1, CONFIG, texts)
     assert romeo.title.startswith("💘 Roméo") and romeo.description == game.role_of(1).mj_intro
-    assert romeo.fields[0][0] == "Objectif" and romeo.fields[1][1] == "💘 Ta Juliette : **Chloé**. Si elle meurt, tu la suis dans les 60 secondes."
+    assert romeo.fields[0][0] == texts.get("field_objective") and romeo.fields[1][1] == texts.get("role_target_romeo", target="Chloé")
     assert romeo.footer and "/role" in romeo.footer
     other = role_dm_spec(game, 2, CONFIG, texts)
     assert len(other.fields) == 1 and other.fields[0][0] == "Objectif"

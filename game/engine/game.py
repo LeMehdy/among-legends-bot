@@ -288,7 +288,7 @@ class Game:
                 self._rng.shuffle(self._droid_cycle)
             order = self._droid_cycle.pop()
             at = self._droid_times[self._due_index["droide"]]
-            due.append((at, DroidOrder(holder.user_id, f"Le maître du jeu exige : {order}", order)))
+            due.append((at, DroidOrder(holder.user_id, order, order)))
             self._due_index["droide"] += 1
             holder = self._holder("droide")
         holder = self._holder("voleur")
@@ -335,7 +335,7 @@ class Game:
         if self._puppet_id is None: raise GameError("La quête bonus n'est pas active.")
         self._puppet_orders[user_id] = self.orders_sent(user_id) + 1
         order = text.strip()
-        return PuppetOrder(self._puppet_id, f"Le maître du jeu t'ordonne : {order}", order)
+        return PuppetOrder(self._puppet_id, order, order)
 
     def steal_role(self, user_id: int, target_id: int, now: float) -> RoleStolen:
         if self.phase is not Phase.IN_GAME:

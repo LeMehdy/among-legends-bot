@@ -3,74 +3,61 @@ game:
   mandatory_roles:
   - imposteur
   unique_roles: true
+  # Mode test : ordres du Droïde et bascules du Double-face toutes les test_interval_seconds.
+  # Remets false pour les vraies parties.
   test_mode: true
   test_interval_seconds: 30
+
 roles:
   imposteur:
     name: Imposteur
-    objective: Fais perdre ton équipe sans te faire démasquer. Sabote avec l'énergie
-      d'un grille-pain qui a découvert le chaos.
+    objective: Fais perdre ton équipe sans te faire démasquer.
     target: none
     enabled: true
-    mj_intro: 'Tu es l''imposteur : fais perdre ta team, mais garde ton masque mieux
-      qu''un main Yasuo garde son ego.'
+    mj_intro: Tu es l'Imposteur. Perds la partie, mais avec classe. Un mauvais engage, ça arrive à tout le monde… non ?
   droide:
     name: Droïde
-    objective: Gagne en respectant les ordres reçus du bot pendant la partie. Bips
-      obligatoires, dignité facultative.
+    objective: Gagne la partie en exécutant chaque ordre que le bot t'envoie en MP.
     target: none
     enabled: true
-    mj_intro: Bip boop, tu es le droïde. Exécute les ordres, petite machine à café
-      sous stéroïdes.
+    mj_intro: Tu es le Droïde. Le bot va t'envoyer des ordres pendant la partie. Obéis, et essaie que ça ne se voie pas trop.
   serpentin:
     name: Serpentin
-    objective: Gagne en ayant le plus de morts ET le plus de dégâts de ton équipe.
-      Le serpent comptable réclame ses statistiques.
+    objective: Gagne la partie en finissant avec le plus de morts ET le plus de dégâts de ton équipe.
     target: none
     enabled: true
-    mj_intro: 'Tu es le serpentin : ramasse morts et dégâts comme un aspirateur maudit
-      dans la faille.'
+    mj_intro: Tu es le Serpentin. Fonce dans le tas, meurs beaucoup, tape fort… et gagne quand même.
   double_face:
     name: Double-face
-    objective: Alterne toutes les 7 minutes entre allié (tu dois gagner) et imposteur
-      (tu dois perdre). Ta loyauté a le Wi-Fi instable.
+    objective: Ton camp change plusieurs fois pendant la partie, à des moments aléatoires. Allié, tu dois faire gagner l'équipe ; imposteur, la faire perdre. Le bot te prévient en MP à chaque changement.
     target: none
     enabled: true
-    mj_intro: Tu es double-face. Ton alignement change avec le minuteur, comme une
-      pièce lancée par un gobelin.
+    mj_intro: Tu es Double-face. Tu changes de camp en cours de partie, sans prévenir personne. Bonne chance pour rester cohérent.
   super_heros:
     name: Super-héros
-    objective: Gagne avec le plus de dégâts, de kills et d'assists ; une défaite te
-      vaut un gros malus. Cape, ego et statistiques au maximum.
+    objective: Gagne la partie en finissant premier de ton équipe en dégâts, kills et assists. Attention, une défaite te coûte des points.
     target: none
     enabled: true
-    mj_intro: 'Tu es le super-héros : carry ta team ou subis le malus cosmique des
-      collants trop serrés.'
+    mj_intro: Tu es le Super-héros. Tu portes l'équipe sur ton dos, comme un vrai main Yasuo… sauf que toi, tu dois gagner.
   romeo:
     name: Roméo
-    objective: Le bot t'a désigné une Juliette. Chaque fois qu'elle meurt, tu dois
-      mourir toi aussi dans les 60 secondes. Romantisme ou inting, même combat.
+    objective: Le bot t'a désigné une Juliette. Chaque fois qu'elle meurt, tu dois mourir toi aussi dans les 60 secondes.
     target: other_player
     enabled: true
-    mj_intro: 'Tu es Roméo. Ta Juliette est désignée en secret : si elle tombe, tu
-      as 60 secondes pour rejoindre le drama.'
+    mj_intro: Tu es Roméo. Ta Juliette ne le sait pas, mais ton destin est lié au sien. Shakespeare n'avait pas prévu la Faille.
   escroc:
     name: Escroc
-    objective: Gagne si la majorité des joueurs se trompe sur ton rôle au vote final.
-      Mens avec l'aplomb d'un raton laveur en cravate.
+    objective: Fais croire que tu as un autre rôle. Tu gagnes si la majorité se trompe sur toi au vote.
     target: none
     enabled: true
-    mj_intro: 'Tu es l''escroc : brouille les pistes, parle en énigmes et vends du
-      sable au désert.'
+    mj_intro: Tu es l'Escroc. Ton seul talent, c'est le mensonge. Invente-toi un rôle et tiens-le jusqu'au bout.
   voleur:
     name: Voleur
-    objective: Une fois, entre la minute 8 et 15, tu peux échanger ton rôle avec un
-      autre joueur ; tu gagnes avec l'objectif du rôle volé. Braquage de personnalité
-      inclus.
+    objective: Pendant les 15 premières minutes, tu peux voler le rôle d'un autre joueur (une seule fois). Tu prends alors son objectif.
     target: none
     enabled: true
-    mj_intro: 'Tu es le voleur : choisis ta victime au bon moment et repars avec son
-      identité comme un pigeon en trench-coat.'
+    mj_intro: Tu es le Voleur. Choisis bien ta cible et le bon moment, puis repars avec son rôle comme si de rien n'était.
+
 timers:
   double_face:
     switch_min_minutes: 4
@@ -78,54 +65,50 @@ timers:
     start: random
     messages:
       allie:
-      - 'Le maître du jeu : allié, cerveau sous garantie limitée.'
-      - 'Le maître du jeu : protège la team, petit gobelin du bon sens.'
-      - 'Le maître du jeu : mode allié activé, dopamine homologuée.'
-      - 'Le maître du jeu : ta loyauté vient de charger à 2%.'
+      - "Tu passes allié : il faut gagner cette partie."
+      - Changement de camp, tu es de nouveau du bon côté. Joue pour gagner.
+      - Allié pour l'instant. Rattrape tes bêtises de tout à l'heure, discrètement.
+      - Ton camp change, tu es allié. Fais comme si de rien n'était.
       imposteur:
-      - 'Le maître du jeu : imposteur, chaos mais avec politesse.'
-      - 'Le maître du jeu : sabote doucement, le drama est déjà patché.'
-      - 'Le maître du jeu : trahis avec l’énergie d’un grille-pain furtif.'
-      - 'Le maître du jeu : mode méchant de dessin animé, zéro toxicité.'
+      - "Tu passes imposteur : il faut perdre, sans te faire repérer."
+      - Changement de camp, tu es imposteur. Un mauvais engage, c'est vite arrivé…
+      - Imposteur pour l'instant. Reste subtil, pas suspect.
+      - Ton camp change, tu es imposteur. Personne ne doit remarquer la différence.
   droide:
     first_order_min_minute: 2
     first_order_max_minute: 5
     every_min_minutes: 2
     every_max_minutes: 6
     orders:
-    - Ping 3 fois le drake sans raison
-    - Achète une pink ward maintenant
-    - Fais un détour cérémoniel par le buisson le plus proche
-    - Émote devant ta tour comme si elle venait de gagner Worlds
-    - Ping ton ultime une fois, même si personne n’a demandé
-    - Va saluer le carapateur avec un ping respectueux
-    - Reste immobile deux secondes pour recalibrer tes boulons
-    - Place une ward dans un endroit que tu traverses déjà
-    - Fais un ping danger sur un lieu parfaitement tranquille
-    - Regarde la minimap trois fois, le conseil des pixels l’exige
-    - Frappe un sbire puis recule comme s’il t’avait insulté
-    - Ping la tour alliée pour lui souhaiter une bonne journée
-    - Fais un petit détour par une plante, tourisme pixelisé.
-    - Laisse un sbire vivre deux secondes, acte de charité.
-    - Ping une fois le vide comme si tu avais reçu une prophétie.
-    - Fais trois pas dans une direction, navigation premium.
-    - Regarde ton inventaire et hoche mentalement la tête.
-    - Attends un instant près d’un mur, réunion stratégique.
-    - Lance une emote si tu en as une, conférence de presse.
-    - Tape une fois une jungle neutre puis reprends ta route.
+    - Pendant les 2 prochaines minutes, n'utilise pas ton Flash.
+    - Pendant 1 minute, n'utilise pas ton ultime.
+    - Ne retourne pas à la base avant ton prochain kill ou ta prochaine mort.
+    - Rappelle-toi (recall) dans les 30 prochaines secondes, sauf si tu es en plein combat.
+    - Achète une Balise de contrôle (pink ward) à ton prochain retour à la base.
+    - Pose une ward dans la jungle adverse.
+    - Pose une ward dans la rivière, côté bot.
+    - Ping 3 fois le prochain objectif (drake, Héraut ou Baron).
+    - Va aider une autre lane dans les 2 prochaines minutes.
+    - Va prendre (ou disputer) le Carapateur le plus proche.
+    - Vole un camp de la jungle adverse.
+    - Récupère au moins 10 sbires dans les 2 prochaines minutes.
+    - Ne donne pas le coup final à un sbire pendant 30 secondes.
+    - "Ne prends aucun kill pendant les 2 prochaines minutes : laisse-le à un allié."
+    - Pendant 2 minutes, reste collé au coéquipier le plus proche de toi.
+    - Propose un plan à ton équipe en vocal et suis-le pendant 1 minute.
+    - Félicite un adversaire dans le chat /all (sans ironie).
+    - Fais une emote ou un /danse à ton prochain retour à la base.
+    - Fais le tour de ta tourelle la plus proche avant de repartir.
+    - Utilise ton deuxième sort d'invocateur (pas le Flash) dans la prochaine minute.
   voleur:
     window_start_minute: 0
     window_end_minute: 15
     victim_role_name: Volé
-    victim_objective: Gagne la partie avec ton équipe. Le braquage est terminé, retourne
-      à la file avec dignité.
+    victim_objective: Ton rôle t'a été volé. Il te reste une mission simple, gagner la partie avec ton équipe.
     messages:
-      window_open: La fenêtre du vol est ouverte. Le maître du jeu sort son masque
-        de pigeon fiscal.
-      window_close: La fenêtre du vol se referme. Le pigeon range son trench-coat.
-      victim: 'Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant
-        Volé : gagne avec ton équipe.'
-
+      window_open: Tu peux voler un rôle jusqu'à la 15e minute. Utilise le bouton de ton MP de rôle.
+      window_close: C'est trop tard, la fenêtre de vol est fermée. Tu gardes ton rôle de Voleur.
+      victim: Quelqu'un t'a volé ton rôle ! Tu es maintenant « Volé » et ton seul objectif est de gagner la partie avec ton équipe.
 
 side_quests:
   puppet:
@@ -133,17 +116,16 @@ side_quests:
     max_orders: 5
     max_length: 200
     suggestions:
-    - Ping 3 fois le drake sans raison
-    - Achète une pink ward maintenant
-    - Fais un détour cérémoniel par le buisson le plus proche
-    - Émote devant ta tour comme si elle venait de gagner Worlds
-    - Ping ton ultime une fois, même si personne n’a demandé
-    - Va saluer le carapateur avec un ping respectueux
-    - Reste immobile deux secondes pour recalibrer tes boulons
-    - Place une ward dans un endroit que tu traverses déjà
-    - Fais un ping danger sur un lieu parfaitement tranquille
-    - Regarde la minimap trois fois, le conseil des pixels l’exige
-
+    - Dis « on est bien là » en vocal dans les 2 prochaines minutes.
+    - Prononce le mot « banane » en vocal sans raison.
+    - Propose en vocal d'aller faire le drake.
+    - Demande en vocal qui a pris le buff rouge.
+    - Défends en vocal le choix de champion d'un coéquipier.
+    - Ping une fois le Baron, même s'il n'est pas encore apparu.
+    - Pose une ward dans la rivière.
+    - Achète une Balise de contrôle à ton prochain retour à la base.
+    - Fais un /rire après ton prochain kill.
+    - Tape « ? » dans le chat d'équipe.
 
 scoring:
   side_quest:
@@ -162,12 +144,12 @@ scoring:
   auto_objectives:
     escroc: majority_wrong
   messages:
-    objective_success: "Objectif validé, giga cerveau."
-    correct_guess: "Lecture parfaite, diff mental."
-    unmasked_penalty: "Démasqué, ratio fatal."
-    undetected_bonus: "Intouchable, aura +1000."
-    loss_penalty: "Défaite, la honte cosmique."
-    objective_failed: "Objectif raté, angle mort."
-    side_guess_puppet: "Bonne intuition sur la marionnette."
-    side_puppet_found: "La marionnette a démasqué son marionnettiste."
-    side_puppeteer_hidden: "Le marionnettiste est resté caché."
+    objective_success: Objectif rempli
+    objective_failed: Objectif raté
+    correct_guess: Rôles bien devinés
+    unmasked_penalty: Démasqué par la majorité
+    undetected_bonus: Jamais démasqué
+    loss_penalty: Défaite du Super-héros
+    side_guess_puppet: A trouvé la marionnette
+    side_puppet_found: A trouvé son marionnettiste
+    side_puppeteer_hidden: Marionnettiste resté caché

@@ -54,8 +54,10 @@ def panel_spec(game, texts: Texts, started_at_unix=None, dm_failures=()) -> Embe
     for player in game.players:
         if phase in ("DEBATE", "VOTE"):
             objective = "🤖" if player.role_id in game.config.scoring.auto_objectives else "✅" if player.user_id in game._objectives else "⏳"
-            vote = "✅" if player.user_id in game._votes else "⏳"
-            indicators.append(f"{objective} {vote}")
+            indicator = f"📝 {objective}"
+            if phase == "VOTE":
+                indicator += "  🗳️ " + ("✅" if player.user_id in game._votes else "⏳")
+            indicators.append(indicator)
         else:
             indicators.append("")
     lines = [f"{i}. {player.name}" + (f" — {indicators[i - 1]}" if indicators[i - 1] else "") for i, player in enumerate(game.players, 1)]

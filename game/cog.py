@@ -119,7 +119,7 @@ class GameCog(commands.Cog):
             player_id = interaction.user.id
             spec = role_dm_spec(self.game, player_id, self.config, self.texts)
             if self.game.player(player_id).role_id == "double_face" and self.game.phase is Phase.IN_GAME:
-                spec.description += "\n" + self.say("alignment", alignment=self.game.current_allegiance(player_id, time.monotonic()))
+                spec.description += "\n" + self.say("alignment", alignment=self.say(f"camp_{self.game.current_allegiance(player_id, time.monotonic())}"))
             embeds = [to_embed(spec)]
             quest = side_quest_dm_spec(self.game, player_id, self.texts)
             if quest:
@@ -519,7 +519,7 @@ class SideQuestView(BaseView):
         self.voter_id, self.choices = voter_id, dict(choices)
         self.question, options = side_options(cog.game, voter_id, cog.texts)
         self.guess = cog.game.side_guesses().get(voter_id)
-        self.select = discord.ui.Select(placeholder=cog.say(self.question), options=[discord.SelectOption(label=name, value=str(uid), default=uid == self.guess) for uid, name in options], min_values=1, max_values=1, row=0)
+        self.select = discord.ui.Select(placeholder=cog.say(f"side_question_{self.question}"), options=[discord.SelectOption(label=name, value=str(uid), default=uid == self.guess) for uid, name in options], min_values=1, max_values=1, row=0)
         self.select.callback = self.choose
         self.add_item(self.select)
         button = discord.ui.Button(label=cog.say("validate_side"), style=discord.ButtonStyle.primary, row=1)
