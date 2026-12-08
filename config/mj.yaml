@@ -1,6 +1,10 @@
 texts:
   lobby: "🎮 {host} est le MJ suprême. Lobby : {count}/{max} — {names}. Que le chaos ait lieu."
-  role_dm: "🎭 Rôle : **{role}**\n{mj_intro}\nObjectif : {objective}\nTa cible secrète : **{target}**."
+  role_dm: "🎭 Rôle : **{role}**\n{mj_intro}\nObjectif : {objective}"
+  # Ligne ajoutée seulement pour les rôles qui ont une cible (target: other_player)
+  role_target_romeo: "💘 Ta Juliette : **{target}**. Si elle meurt, tu la suis dans les 60 secondes."
+  role_target_marionnettiste: "🪆 Ta marionnette : **{target}**. Elle ne saura jamais que c'est toi."
+  role_target_default: "🎯 Ta cible secrète : **{target}**."
   status: "📡 **{phase}**\nVotes manquants : {missing_votes}\nDéclarations manquantes : {missing_declarations}\nRésultat LoL : {result}"
   phase_lobby: "Lobby"
   phase_roles_assigned: "Rôles distribués"

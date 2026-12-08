@@ -36,8 +36,14 @@ def lobby_text(game, texts: Texts) -> str:
 def role_dm_text(game, user_id: int, config, texts: Texts) -> str:
     player = game.player(user_id)
     role = game.role_of(user_id)
-    target = next((p.name for p in game.players if p.user_id == player.target_id), "la marionnette") if player.target_id else "la marionnette"
-    return texts.get("role_dm", role=role.name, mj_intro=role.mj_intro, objective=role.objective, target=target)
+    text = texts.get("role_dm", role=role.name, mj_intro=role.mj_intro, objective=role.objective)
+    if player.target_id is not None:
+        target = game.player(player.target_id).name
+        key = f"role_target_{player.role_id}"
+        if key not in texts.data:
+            key = "role_target_default"
+        text += "\n" + texts.get(key, target=target)
+    return text
 
 
 def vote_options(game, voter_id: int, config) -> list[tuple[int, str, list[tuple[str, str]]]]:

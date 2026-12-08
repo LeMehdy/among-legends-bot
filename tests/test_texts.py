@@ -22,6 +22,24 @@ def finished_game():
     return game, game.compute_results()
 
 
+def test_role_dm_shows_real_target_name_only_for_target_roles():
+    texts = Texts.load(ROOT / "config" / "mj.yaml", random.Random(1))
+    game = Game(CONFIG, 1)
+    for i, name in enumerate(["Alice", "Bob", "Chloé", "Dan", "Eve"], 1):
+        game.join(i, name)
+    game.assign_roles(random.Random(4))
+    roles = {1: ("romeo", 3), 2: ("marionnettiste", 4), 3: ("serpentin", None), 4: ("imposteur", None), 5: ("droide", None)}
+    for uid, (role, target) in roles.items():
+        game.player(uid).role_id, game.player(uid).target_id = role, target
+    romeo = role_dm_text(game, 1, CONFIG, texts)
+    puppeteer = role_dm_text(game, 2, CONFIG, texts)
+    assert "Juliette : **Chloé**" in romeo
+    assert "marionnette : **Dan**" in puppeteer
+    for uid in (3, 4, 5):
+        text = role_dm_text(game, uid, CONFIG, texts)
+        assert "cible" not in text.lower() and "marionnette :" not in text and "Juliette :" not in text
+
+
 def test_missing_key_and_seeded_variants():
     texts = Texts({"x": ["un", "deux"]}, random.Random(2))
     assert texts.get("x") in {"un", "deux"}
