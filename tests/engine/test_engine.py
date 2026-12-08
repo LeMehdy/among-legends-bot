@@ -17,6 +17,7 @@ def config():
 def config_data():
     return {
         "game": {"player_count": 2, "mandatory_roles": ["alpha"], "unique_roles": True},
+        "timers": {"double_face": {"switch_every_minutes": 7, "start": "allie", "messages": {"allie": "a", "imposteur": "b"}}, "droide": {"first_order_minute": 3, "every_minutes": 5, "orders": ["o"] * 12}, "marionnettiste": {"max_orders": 5, "cooldown_minutes": 2, "orders": ["o"] * 10}, "voleur": {"window_start_minute": 8, "window_end_minute": 15, "victim_role_name": "Vol?", "victim_objective": "Gagner", "messages": {"window_open": "a", "window_close": "b", "victim": "c"}}},
         "roles": {
             "alpha": {"name": "A", "objective": "A", "target": "none", "enabled": True, "mj_intro": "A"},
             "beta": {"name": "B", "objective": "B", "target": "other_player", "enabled": True, "mj_intro": "B"},
@@ -120,11 +121,11 @@ def test_player_and_role_lookup(config):
 def test_transitions_and_invalid_transitions(config):
     game = make_game(config)
     with pytest.raises(GameError):
-        game.start_match()
+        game.start_match(0)
     game.assign_roles(random.Random(2))
-    game.start_match()
+    game.start_match(0)
     with pytest.raises(GameError):
-        game.start_match()
+        game.start_match(0)
     game.start_debate()
     with pytest.raises(GameError):
         game.show_results()

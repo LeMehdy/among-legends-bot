@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from .config import GameConfig, RoleDef
+from .events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
 
 
 class Phase(Enum):
@@ -35,6 +36,13 @@ class Game:
         self.host_id = host_id
         self.phase = Phase.LOBBY
         self.players: list[Player] = []
+        self.started_at: float | None = None
+        self._rng = random.Random()
+        self._due_index = {"double_face": 0, "droide": 0, "voleur": 0}
+        self._droid_cycle: list[str] = []
+        self._puppet_orders: dict[int, int] = {}
+        self._stolen = False
+        self._role_state: dict[int, dict] = {}
 
     def join(self, user_id: int, name: str) -> Player:
         if self.phase is not Phase.LOBBY:
@@ -95,8 +103,12 @@ class Game:
             raise GameError(message)
         self.phase = target
 
-    def start_match(self) -> None:
+    def start_match(self, now: float, rng: random.Random | None = None) -> None:
         self._transition(Phase.ROLES_ASSIGNED, Phase.IN_GAME, "La partie ne peut commencer qu'après le tirage des rôles.")
+        self.started_at = float(now)
+        self._rng = rng if rng is not None else random.Random()
+        for p in self.players:
+            self._role_state[p.user_id] = {"allegiance": self.config.timers.double_face.start, "orders_sent": 0}
 
     def start_debate(self) -> None:
         self._transition(Phase.IN_GAME, Phase.DEBATE, "Le débat ne peut commencer qu'après la partie.")
@@ -122,4 +134,109 @@ class Game:
         player = self.player(user_id)
         if player.role_id is None:
             raise GameError("Ce joueur n'a pas encore reçu de rôle.")
+        if player.role_id == "vole":
+            t = self.config.timers.voleur
+            return RoleDef("vole", t.victim_role_name, t.victim_objective, "none", False, "")
         return self.config.roles[player.role_id]
+
+    def _holder(self, role_id: str) -> Player | None:
+        return next((p for p in self.players if p.role_id == role_id), None)
+
+    def due_events(self, now: float) -> list:
+        if self.phase is not Phase.IN_GAME or self.started_at is None:
+            return []
+        elapsed = max(0.0, now - self.started_at)
+        due = []
+        t = self.config.timers
+        # Candidate tuples retain scheduled time for stable chronological ordering.
+        holder = self._holder("double_face")
+        while holder and self._due_index["double_face"] * t.double_face.switch_every_minutes * 60 <= elapsed:
+            i = self._due_index["double_face"]
+            allegiance = t.double_face.start if i % 2 == 0 else ("imposteur" if t.double_face.start == "allie" else "allie")
+            self._role_state.setdefault(holder.user_id, {})["allegiance"] = allegiance
+            due.append((i * t.double_face.switch_every_minutes * 60, DoubleFaceSwitch(holder.user_id, t.double_face.messages[allegiance], allegiance)))
+            self._due_index["double_face"] += 1
+            holder = self._holder("double_face")
+        holder = self._holder("droide")
+        first = t.droide.first_order_minute * 60
+        while holder and first + self._due_index["droide"] * t.droide.every_minutes * 60 <= elapsed:
+            if not self._droid_cycle:
+                self._droid_cycle = list(t.droide.orders)
+                self._rng.shuffle(self._droid_cycle)
+            order = self._droid_cycle.pop()
+            at = first + self._due_index["droide"] * t.droide.every_minutes * 60
+            due.append((at, DroidOrder(holder.user_id, f"Le maître du jeu exige : {order}", order)))
+            self._due_index["droide"] += 1
+            holder = self._holder("droide")
+        holder = self._holder("voleur")
+        if holder:
+            for kind, minute, key in ((True, t.voleur.window_start_minute, "open"), (False, t.voleur.window_end_minute, "close")):
+                idx = 0 if kind else 1
+                bit = 1 << idx
+                if not self._stolen and not self._due_index["voleur"] & bit and elapsed >= minute * 60:
+                    due.append((minute * 60, ThiefWindow(holder.user_id, t.voleur.messages["window_open" if kind else "window_close"], kind)))
+                    self._due_index["voleur"] |= bit
+        return [event for _, event in sorted(due, key=lambda x: x[0])]
+
+    def current_allegiance(self, user_id: int, now: float | None = None) -> str:
+        p = self.player(user_id)
+        if self.phase is not Phase.IN_GAME or p.role_id != "double_face" or self.started_at is None:
+            raise GameError("Ce joueur ne détient pas le rôle double-face en partie.")
+        if now is None:
+            state = self._role_state.get(user_id, {})
+            return state.get("allegiance", self.config.timers.double_face.start)
+        count = int(max(0, now - self.started_at) // (self.config.timers.double_face.switch_every_minutes * 60))
+        return self.config.timers.double_face.start if count % 2 == 0 else ("imposteur" if self.config.timers.double_face.start == "allie" else "allie")
+
+    def orders_sent(self, user_id: int) -> int:
+        return self._role_state.get(user_id, {}).get("orders_sent", 0)
+
+    def puppet_order(self, user_id: int, order_index: int, now: float) -> PuppetOrder:
+        if self.phase is not Phase.IN_GAME:
+            raise GameError("Cette action est disponible seulement en partie.")
+        p = self.player(user_id)
+        if p.role_id != "marionnettiste":
+            raise GameError("Ce joueur n'est pas le marionnettiste.")
+        cfg = self.config.timers.marionnettiste
+        state = self._role_state.setdefault(user_id, {"orders_sent": 0})
+        if state.get("orders_sent", 0) >= cfg.max_orders:
+            raise GameError("Le nombre maximal d'ordres est atteint.")
+        if order_index < 0 or order_index >= len(cfg.orders):
+            raise GameError("Index d'ordre invalide.")
+        last = state.get("last_order_at")
+        if last is not None and now - last < cfg.cooldown_minutes * 60:
+            raise GameError("Le marionnettiste doit attendre avant son prochain ordre.")
+        if p.target_id is None:
+            raise GameError("Le marionnettiste n'a pas de cible.")
+        state["orders_sent"] = state.get("orders_sent", 0) + 1
+        state["last_order_at"] = now
+        order = cfg.orders[order_index]
+        return PuppetOrder(p.target_id, f"Le maître du jeu t'ordonne : {order}", order)
+
+    def steal_role(self, user_id: int, target_id: int, now: float) -> RoleStolen:
+        if self.phase is not Phase.IN_GAME:
+            raise GameError("Cette action est disponible seulement en partie.")
+        thief = self.player(user_id)
+        victim = self.player(target_id)
+        cfg = self.config.timers.voleur
+        elapsed = now - self.started_at if self.started_at is not None else -1
+        if thief.role_id != "voleur":
+            raise GameError("Ce joueur n'est pas le voleur.")
+        if target_id == user_id:
+            raise GameError("Tu ne peux pas te voler toi-même.")
+        if not (cfg.window_start_minute * 60 <= elapsed < cfg.window_end_minute * 60):
+            raise GameError("Le vol est hors de sa fenêtre.")
+        if self._stolen:
+            raise GameError("Le rôle a déjà été volé.")
+        old_role, old_target = thief.role_id, thief.target_id
+        victim_role, victim_target = victim.role_id, victim.target_id
+        thief_state = self._role_state.pop(user_id, {})
+        victim_state = self._role_state.pop(target_id, {})
+        thief.role_id, thief.target_id = victim_role, victim_target
+        victim.role_id, victim.target_id = "vole", None
+        if thief.target_id == user_id:
+            thief.target_id = target_id
+        self._role_state[user_id] = victim_state
+        self._role_state[target_id] = thief_state
+        self._stolen = True
+        return RoleStolen(target_id, cfg.messages["victim"], "vole")

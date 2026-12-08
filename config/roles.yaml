@@ -57,3 +57,49 @@ roles:
     target: none
     enabled: true
     mj_intro: "Tu es le voleur : choisis ta victime au bon moment et repars avec son identité comme un pigeon en trench-coat."
+timers:
+  double_face:
+    switch_every_minutes: 7
+    start: allie
+    messages:
+      allie: "Le maître du jeu proclame : tu es allié, cerveau en période d’essai."
+      imposteur: "Le maître du jeu proclame : imposteur ! Ta boussole morale a pris un trampoline."
+  droide:
+    first_order_minute: 3
+    every_minutes: 5
+    orders:
+      - "Ping 3 fois le drake sans raison"
+      - "Achète une pink ward maintenant"
+      - "Fais un détour cérémoniel par le buisson le plus proche"
+      - "Émote devant ta tour comme si elle venait de gagner Worlds"
+      - "Ping ton ultime une fois, même si personne n’a demandé"
+      - "Va saluer le carapateur avec un ping respectueux"
+      - "Reste immobile deux secondes pour recalibrer tes boulons"
+      - "Place une ward dans un endroit que tu traverses déjà"
+      - "Fais un ping danger sur un lieu parfaitement tranquille"
+      - "Regarde la minimap trois fois, le conseil des pixels l’exige"
+      - "Frappe un sbire puis recule comme s’il t’avait insulté"
+      - "Ping la tour alliée pour lui souhaiter une bonne journée"
+  marionnettiste:
+    max_orders: 5
+    cooldown_minutes: 2
+    orders:
+      - "Ping 3 fois le drake sans raison"
+      - "Achète une pink ward maintenant"
+      - "Fais un détour cérémoniel par le buisson le plus proche"
+      - "Émote devant ta tour comme si elle venait de gagner Worlds"
+      - "Ping ton ultime une fois, même si personne n’a demandé"
+      - "Va saluer le carapateur avec un ping respectueux"
+      - "Reste immobile deux secondes pour recalibrer tes boulons"
+      - "Place une ward dans un endroit que tu traverses déjà"
+      - "Fais un ping danger sur un lieu parfaitement tranquille"
+      - "Regarde la minimap trois fois, le conseil des pixels l’exige"
+  voleur:
+    window_start_minute: 8
+    window_end_minute: 15
+    victim_role_name: "Vol\u00e9"
+    victim_objective: "Gagne la partie avec ton équipe. Le braquage est terminé, retourne à la file avec dignité."
+    messages:
+      window_open: "La fenêtre du vol est ouverte. Le maître du jeu sort son masque de pigeon fiscal."
+      window_close: "La fenêtre du vol se referme. Le pigeon range son trench-coat."
+      victim: "Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant Volé : gagne avec ton équipe."
