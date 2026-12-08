@@ -146,9 +146,11 @@ class GameCog(commands.Cog):
         return failures
 
     async def distribute(self, interaction):
+        # Discord exige une réponse en moins de 3 s : on accuse réception AVANT d'envoyer les MP.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         self.game.assign_roles(random.Random())
         failures = await self.send_roles()
-        await interaction.response.send_message(self.say("assigned"), ephemeral=True)
+        await interaction.followup.send(self.say("assigned"), ephemeral=True)
         if failures:
             mentions = ", ".join(f"<@{user_id}>" for user_id in failures)
             await self.channel.send(self.say("mp_notice") + " " + mentions, view=ResendView(self, failures))
@@ -463,14 +465,19 @@ class OrderModal(discord.ui.Modal):
         self.add_item(self.order)
 
     async def on_submit(self, interaction):
-        try:
-            event = self.cog.game.puppet_order(interaction.user.id, str(self.order), time.monotonic())
-            if not await self.cog.send_dm(event.recipient_id, event.text):
-                await interaction.response.send_message(self.cog.say("puppet_dm_failed"), ephemeral=True)
-                return
-            await interaction.response.send_message(self.cog.say("sent"), ephemeral=True)
-        except GameError as error:
-            await self.cog.error(interaction, str(error))
+        await deliver_puppet_order(self.cog, interaction, str(self.order))
+
+
+async def deliver_puppet_order(cog, interaction, text):
+    """Envoie un ordre du marionnettiste. Accuse réception d'abord (limite de 3 s de Discord)."""
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        event = cog.game.puppet_order(interaction.user.id, text, time.monotonic())
+    except GameError as error:
+        await interaction.followup.send(str(error), ephemeral=True)
+        return
+    delivered = await cog.send_dm(event.recipient_id, event.text)
+    await interaction.followup.send(cog.say("sent" if delivered else "puppet_dm_failed"), ephemeral=True)
 
 
 class IdeasView(BaseView):
@@ -479,14 +486,7 @@ class IdeasView(BaseView):
         for idea in ideas:
             button = discord.ui.Button(label=idea[:80], style=discord.ButtonStyle.secondary)
             async def send_order(interaction, text=idea):
-                try:
-                    event = self.cog.game.puppet_order(interaction.user.id, text, time.monotonic())
-                    if not await self.cog.send_dm(event.recipient_id, event.text):
-                        await interaction.response.send_message(self.cog.say("puppet_dm_failed"), ephemeral=True)
-                        return
-                    await interaction.response.send_message(self.cog.say("sent"), ephemeral=True)
-                except GameError as error:
-                    await self.cog.error(interaction, str(error))
+                await deliver_puppet_order(self.cog, interaction, text)
             button.callback = send_order
             self.add_item(button)
 
@@ -533,9 +533,10 @@ class ResendView(BaseView):
         if not self.cog.host_check(interaction):
             await self.respond_error(interaction, self.cog.say("host_only"))
             return
+        await interaction.response.defer()  # limite de 3 s : on accuse réception avant les MP
         self.failed_ids = await self.cog.send_roles(self.failed_ids)
         message = self.cog.say("still_unreachable", players=", ".join(f"<@{user_id}>" for user_id in self.failed_ids)) if self.failed_ids else self.cog.say("all_roles_received")
-        await interaction.response.edit_message(content=message, view=self)
+        await interaction.edit_original_response(content=message, view=self)
 
 
 async def setup(bot: commands.Bot) -> None:
