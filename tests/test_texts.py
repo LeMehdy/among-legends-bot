@@ -1,11 +1,14 @@
 import random
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import yaml
 
-from game.engine import Game, load_config
-from game.texts import Texts, lobby_text, recap_text, role_dm_text, side_options, side_quest_dm_text, status_text, vote_options
+from game.engine import Game, Phase, load_config
+from game.engine.events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
+from game.engine.results import ScoreLine
+from game.texts import Texts, event_spec, lobby_text, panel_spec, recap_spec, recap_text, role_dm_spec, role_dm_text, side_options, side_quest_dm_spec, side_quest_dm_text, status_text, vote_options
 
 ROOT = Path(__file__).parents[1]
 CONFIG = load_config(ROOT / "config" / "roles.yaml")
@@ -58,7 +61,7 @@ def test_formatters_show_expected_information_without_leaking_votes():
     assert "Votes manquants" in status and "J" not in status or "Votes manquants" in status
     assert all(role_id not in status for role_id in CONFIG.roles)
     recap = recap_text(game, results, CONFIG, texts)
-    assert "Classement final" in recap and "points" in recap and "J1" in recap
+    assert "Quête bonus" in recap and "pts" in recap and any(row.name in recap for row in results.ranking)
 
 
 def test_vote_options_include_other_players_and_enabled_roles_only():
@@ -118,3 +121,111 @@ def test_side_options_for_puppet_puppeteer_and_other():
     game._puppeteer_id = game._puppet_id = None
     question, options = side_options(game, 3, texts)
     assert question == "who_is_puppet" and (0, "Personne") in options
+
+
+def test_panel_has_correct_phase_title_color_description_and_player_list():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game = Game(CONFIG, 1)
+    for i in range(1, 6): game.join(i, f"J{i}")
+    cases = [(Phase.LOBBY, "lobby", "panel_lobby"), (Phase.ROLES_ASSIGNED, "roles", "panel_roles_assigned"), (Phase.IN_GAME, "in_game", "panel_in_game"), (Phase.DEBATE, "debate", "panel_debate"), (Phase.VOTE, "vote", "panel_vote"), (Phase.RESULTS, "results", "panel_results"), (Phase.CANCELLED, "cancelled", "panel_cancelled")]
+    for phase, color, description_key in cases:
+        game.phase = phase
+        spec = panel_spec(game, texts)
+        assert spec.color == color
+        assert spec.title == texts.get("panel_title", phase=texts.get(f"phase_{phase.name.lower()}"))
+        assert spec.description == texts.get(description_key)
+        assert spec.fields[0][0] == "Joueurs (5/5)"
+        assert all(f"{i}. J{i}" in spec.fields[0][1] for i in range(1, 6))
+        assert spec.footer == "Hôte : J1"
+        assert ("Résultat LoL" in [name for name, _, _ in spec.fields]) == (phase in (Phase.DEBATE, Phase.VOTE))
+
+
+def test_panel_indicators_timestamp_dm_failures_and_never_leaks_roles_or_votes():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game = Game(CONFIG, 1)
+    for i in range(1, 6): game.join(i, f"J{i}")
+    game.assign_roles(random.Random(4))
+    game.phase = Phase.IN_GAME
+    spec = panel_spec(game, texts, started_at_unix=123456)
+    assert "<t:123456:R>" in spec.description
+    game.phase = Phase.DEBATE
+    game._objectives = {game.players[0].user_id: False}
+    game.players[-1].role_id = "escroc"
+    body = panel_spec(game, texts).fields[0][1]
+    assert "✅ ⏳" in body and "⏳ ⏳" in body and f"🤖 ⏳" in body
+    assert "Raté" not in body and all(role_id not in body for role_id in CONFIG.roles)
+    game.phase = Phase.VOTE
+    game._votes = {game.players[0].user_id: {game.players[1].user_id: "imposteur"}}
+    body = panel_spec(game, texts, dm_failures=(22, 33)).description + panel_spec(game, texts, dm_failures=(22, 33)).fields[0][1]
+    assert "<@22>" in body and "<@33>" in body
+    assert all(role_id not in body for role_id in CONFIG.roles)
+    assert "imposteur" not in body
+
+
+def test_role_embed_roméo_others_and_stolen_role():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game = Game(CONFIG, 1)
+    for i, name in enumerate(("Alice", "Bob", "Chloé", "Dan", "Eve"), 1): game.join(i, name)
+    game.assign_roles(random.Random(4))
+    game.player(1).role_id, game.player(1).target_id = "romeo", 3
+    romeo = role_dm_spec(game, 1, CONFIG, texts)
+    assert romeo.title.startswith("💘 Roméo") and romeo.description == game.role_of(1).mj_intro
+    assert romeo.fields[0][0] == "Objectif" and romeo.fields[1][1] == "💘 Ta Juliette : **Chloé**. Si elle meurt, tu la suis dans les 60 secondes."
+    assert romeo.footer and "/role" in romeo.footer
+    other = role_dm_spec(game, 2, CONFIG, texts)
+    assert len(other.fields) == 1 and other.fields[0][0] == "Objectif"
+    game.player(2).role_id = "vole"
+    stolen = role_dm_spec(game, 2, CONFIG, texts)
+    assert "Volé" in stolen.title and "Objectif" in stolen.fields[0][0]
+
+
+def test_side_quest_embed_three_cases():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game = Game(CONFIG, 1)
+    for i, name in enumerate(("Alice", "Bob", "Chloé", "Dan", "Eve"), 1): game.join(i, name)
+    game.assign_roles(random.Random(4))
+    game._puppeteer_id, game._puppet_id = 1, 2
+    puppet_master = side_quest_dm_spec(game, 1, texts)
+    puppet = side_quest_dm_spec(game, 2, texts)
+    assert puppet_master.color == puppet.color == "side_quest" and "Bob" in puppet_master.description
+    assert all(name not in puppet.description for name in ("Alice", "Bob", "Chloé", "Dan", "Eve"))
+    assert side_quest_dm_spec(game, 3, texts) is None
+
+
+@pytest.mark.parametrize("event,title,color", [(DroidOrder(1,"txt","ord"),"event_droid_title","droid"),(DoubleFaceSwitch(1,"txt","allie"),"event_double_title","double_face"),(ThiefWindow(1,"txt",True),"event_thief_title","thief"),(ThiefWindow(1,"txt",False),"event_thief_title","thief"),(RoleStolen(1,"txt","droide"),"event_stolen_title","thief"),(PuppetOrder(1,"txt","ord"),"event_puppet_title","puppet")])
+def test_event_specs(event, title, color):
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    spec = event_spec(event, texts)
+    assert spec.description == "txt" and spec.color == color and texts.get(title) in spec.title
+    if isinstance(event, ThiefWindow): assert ("ouverte" if event.open else "fermée") in spec.title
+
+
+def test_recap_spec_ranking_stolen_role_and_discord_limits():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game, results = finished_game()
+    game.player(results.ranking[0].user_id).role_id = "vole"
+    # Keep the ranking order while stressing long names and score detail.
+    ranking = tuple(replace(row, name="N" * 200, lines=tuple(ScoreLine("large", "L" * 300, 1) for _ in range(20))) for row in results.ranking)
+    results = replace(results, ranking=ranking)
+    spec = recap_spec(game, results, CONFIG, texts)
+    assert len(spec.fields) <= 25
+    assert len(spec.fields[0][0]) <= 256 and "N" * 20 in spec.fields[0][0]
+    assert " pts" in spec.fields[0][0]
+    assert [field[0].split(" ", 1)[1].split(" — ", 1)[0] for field in spec.fields[:-1]] == [row.name[:200] for row in ranking[:24]]
+    assert all(len(name) <= 256 and len(value) <= 1024 for name, value, _ in spec.fields)
+    assert len(spec.title) + len(spec.description) + sum(len(n)+len(v) for n,v,_ in spec.fields) + len(spec.footer or "") <= 6000
+    assert any(" → " in value for _, value, _ in spec.fields[:-1])
+    assert all(value.endswith("…") or len(value) < 1024 for _, value, _ in spec.fields)
+
+
+def test_all_text_keys_used_in_texts_and_cog_are_configured():
+    import re
+    data = yaml.safe_load((ROOT / "config" / "mj.yaml").read_text(encoding="utf-8"))["texts"]
+    sources = [(ROOT / "game" / name).read_text(encoding="utf-8") for name in ("texts.py", "cog.py")]
+    keys = set()
+    for source in sources:
+        keys.update(re.findall(r'(?:texts\.get|(?:self\.)?cog\.say|self\.say)\("([^\"]+)"', source))
+    dynamic = {"phase_" + name for name in ("lobby", "roles_assigned", "in_game", "debate", "vote", "results", "cancelled")}
+    keys.discard("phase_")
+    role_keys = {"role_emoji_default", *(f"role_emoji_{role}" for role in CONFIG.roles)}
+    assert (keys | dynamic | role_keys) <= data.keys()

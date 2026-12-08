@@ -48,7 +48,7 @@ def panel_spec(game, texts: Texts, started_at_unix=None, dm_failures=()) -> Embe
     description = texts.get(descriptions[phase])
     if phase == "IN_GAME" and started_at_unix is not None:
         description += f"\n<t:{int(started_at_unix)}:R>"
-    if phase == "ROLES_ASSIGNED" and dm_failures:
+    if dm_failures:
         description += "\n" + texts.get("panel_dm_failures", players=", ".join(f"<@{uid}>" for uid in dm_failures))
     indicators = []
     for player in game.players:
@@ -60,10 +60,12 @@ def panel_spec(game, texts: Texts, started_at_unix=None, dm_failures=()) -> Embe
             indicators.append("")
     lines = [f"{i}. {player.name}" + (f" — {indicators[i - 1]}" if indicators[i - 1] else "") for i, player in enumerate(game.players, 1)]
     fields = [(texts.get("panel_players", count=len(game.players), max=game.config.rules.player_count), "\n".join(lines) or "—", False)]
-    won = getattr(game, "_won", None)
-    result = texts.get("result_win") if won is True else texts.get("result_loss") if won is False else texts.get("result_unknown")
-    fields.append((texts.get("panel_lol_result"), result, True))
-    return EmbedSpec(title, description, PHASE_COLORS[phase], fields, texts.get("panel_host", host=game.player(game.host_id).name))
+    if phase in ("DEBATE", "VOTE"):
+        won = getattr(game, "_won", None)
+        result = texts.get("result_win") if won is True else texts.get("result_loss") if won is False else texts.get("result_unknown")
+        fields.append((texts.get("panel_lol_result"), result, True))
+    host = next((player.name for player in game.players if player.user_id == game.host_id), "—")
+    return EmbedSpec(title, description, PHASE_COLORS[phase], fields, texts.get("panel_host", host=host))
 
 
 def role_dm_spec(game, user_id: int, config, texts: Texts) -> EmbedSpec:
@@ -71,9 +73,9 @@ def role_dm_spec(game, user_id: int, config, texts: Texts) -> EmbedSpec:
     role = game.role_of(user_id)
     emoji = texts.get(f"role_emoji_{player.role_id}") if f"role_emoji_{player.role_id}" in texts.data else texts.get("role_emoji_default")
     fields = [(texts.get("field_objective"), role.objective, False)]
-    if player.target_id is not None:
+    if player.role_id == "romeo" and player.target_id is not None:
         target = game.player(player.target_id).name
-        fields.append((texts.get("field_target"), texts.get("role_target_romeo", target=target) if player.role_id == "romeo" else target, False))
+        fields.append((texts.get("field_target"), texts.get("role_target_romeo", target=target), False))
     return EmbedSpec(f"{emoji} {role.name}", role.mj_intro, "roles", fields, texts.get("role_dm_footer"))
 
 
@@ -91,7 +93,10 @@ def event_spec(event, texts: Texts) -> EmbedSpec:
     name = type(event).__name__
     keys = {"DroidOrder": ("event_droid_title", "droid"), "DoubleFaceSwitch": ("event_double_title", "double_face"), "ThiefWindow": ("event_thief_title", "thief"), "PuppetOrder": ("event_puppet_title", "puppet"), "RoleStolen": ("event_stolen_title", "thief")}
     title_key, color = keys[name]
-    return EmbedSpec(texts.get(title_key), event.text, color, [])
+    title = texts.get(title_key)
+    if name == "ThiefWindow":
+        title += " — " + ("ouverte" if event.open else "fermée")
+    return EmbedSpec(title, event.text, color, [])
 
 
 def recap_spec(game, results, config, texts: Texts) -> EmbedSpec:
@@ -107,12 +112,35 @@ def recap_spec(game, results, config, texts: Texts) -> EmbedSpec:
             detail.append(texts.get("recap_target", target=target))
         detail.extend(texts.get("score_line", text=line.text, points=line.points) for line in row.lines)
         value = "\n".join(detail)
-        if len(value) > 1024:
-            value = value[:1021].rstrip() + "…"
-        fields.append((f"{medals[i] if i < 3 else f'{i + 1}.'} {row.name} — {row.total} pts"[:256], value, False))
-    fields.append((texts.get("ranking_title").strip("\n🏆 *"), "\n".join(texts.get("rank_line", medal=medals[i] if i < 3 else f"{i + 1}.", player=row.name, points=row.total) for i, row in enumerate(results.ranking)), False))
+        rank = medals[i] if i < 3 else f"{i + 1}."
+        score = f" — {row.total} pts"
+        name = _truncate(row.name, max(0, 256 - len(rank) - 1 - len(score)))
+        fields.append((f"{rank} {name}{score}", value, False))
     fields.append((texts.get("recap_side_title"), texts.get("recap_no_puppet") if results.puppeteer_id is None else texts.get("recap_puppet", puppeteer=game.player(results.puppeteer_id).name, puppet=game.player(results.puppet_id).name), False))
-    return EmbedSpec(texts.get("recap_title"), "", "results", fields, texts.get("recap_footer"))
+    spec = EmbedSpec(texts.get("recap_title"), "", "results", fields, texts.get("recap_footer"))
+    # Discord permits 25 fields and 6000 combined embed characters.
+    spec.fields = spec.fields[:25]
+    spec.fields = [( _truncate(name, 256), _truncate(value, 1024), inline) for name, value, inline in spec.fields]
+    budget = 6000 - len(spec.title) - len(spec.description) - len(spec.footer or "")
+    bounded = []
+    for index, (name, value, inline) in enumerate(spec.fields):
+        reserve = sum(len(next_name) + 1 for next_name, _, _ in spec.fields[index + 1:])
+        remaining = budget - len(name) - reserve
+        if remaining < 1:
+            break
+        value = _truncate(value, min(1024, remaining))
+        bounded.append((name, value, inline))
+        budget -= len(name) + len(value)
+    spec.fields = bounded
+    return spec
+
+
+def _truncate(value: str, limit: int) -> str:
+    if len(value) <= limit:
+        return value
+    if limit <= 1:
+        return "…"[:limit]
+    return value[:limit - 1].rstrip() + "…"
 
 
 def lobby_text(game, texts: Texts) -> str:
