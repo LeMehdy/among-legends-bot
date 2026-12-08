@@ -12,10 +12,21 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from game.engine import Game, GameError, Phase, load_config
-from game.texts import Texts, lobby_text, recap_text, role_dm_text, side_options, side_quest_dm_text, status_text, vote_options
+from game.texts import Texts, lobby_text, recap_text, role_dm_text, role_dm_spec, side_options, side_quest_dm_text, side_quest_dm_spec, status_text, vote_options, EmbedSpec, panel_spec, event_spec, recap_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGGER = logging.getLogger(__name__)
+
+EMBED_COLORS = {"lobby": 0x3498DB, "roles": 0x9B59B6, "in_game": 0xE67E22, "debate": 0xF1C40F, "vote": 0xE74C3C, "results": 0x2ECC71, "cancelled": 0x95A5A6, "side_quest": 0x1ABC9C, "droid": 0x5865F2, "double_face": 0x9B59B6, "thief": 0xE67E22, "puppet": 0x1ABC9C}
+
+
+def to_embed(spec: EmbedSpec) -> discord.Embed:
+    embed = discord.Embed(title=spec.title, description=spec.description, color=EMBED_COLORS[spec.color])
+    for name, value, inline in spec.fields[:25]:
+        embed.add_field(name=name[:256], value=value[:1024] or "—", inline=inline)
+    if spec.footer:
+        embed.set_footer(text=spec.footer[:2048])
+    return embed
 
 
 class GameCog(commands.Cog):
