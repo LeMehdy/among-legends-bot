@@ -1,0 +1,59 @@
+game:
+  player_count: 5
+  mandatory_roles: [imposteur]
+  unique_roles: true
+roles:
+  imposteur:
+    name: "Imposteur"
+    objective: "Fais perdre ton équipe sans te faire démasquer. Sabote avec l'énergie d'un grille-pain qui a découvert le chaos."
+    target: none
+    enabled: true
+    mj_intro: "Tu es l'imposteur : fais perdre ta team, mais garde ton masque mieux qu'un main Yasuo garde son ego."
+  droide:
+    name: "Droïde"
+    objective: "Gagne en respectant les ordres reçus du bot pendant la partie. Bips obligatoires, dignité facultative."
+    target: none
+    enabled: true
+    mj_intro: "Bip boop, tu es le droïde. Exécute les ordres, petite machine à café sous stéroïdes."
+  serpentin:
+    name: "Serpentin"
+    objective: "Gagne en ayant le plus de morts ET le plus de dégâts de ton équipe. Le serpent comptable réclame ses statistiques."
+    target: none
+    enabled: true
+    mj_intro: "Tu es le serpentin : ramasse morts et dégâts comme un aspirateur maudit dans la faille."
+  double_face:
+    name: "Double-face"
+    objective: "Alterne toutes les 7 minutes entre allié (tu dois gagner) et imposteur (tu dois perdre). Ta loyauté a le Wi-Fi instable."
+    target: none
+    enabled: true
+    mj_intro: "Tu es double-face. Ton alignement change avec le minuteur, comme une pièce lancée par un gobelin."
+  super_heros:
+    name: "Super-héros"
+    objective: "Gagne avec le plus de dégâts, de kills et d'assists ; une défaite te vaut un gros malus. Cape, ego et statistiques au maximum."
+    target: none
+    enabled: true
+    mj_intro: "Tu es le super-héros : carry ta team ou subis le malus cosmique des collants trop serrés."
+  romeo:
+    name: "Roméo"
+    objective: "Le bot t'a désigné une Juliette. Chaque fois qu'elle meurt, tu dois mourir toi aussi dans les 60 secondes. Romantisme ou inting, même combat."
+    target: other_player
+    enabled: true
+    mj_intro: "Tu es Roméo. Ta Juliette est désignée en secret : si elle tombe, tu as 60 secondes pour rejoindre le drama."
+  escroc:
+    name: "Escroc"
+    objective: "Gagne si la majorité des joueurs se trompe sur ton rôle au vote final. Mens avec l'aplomb d'un raton laveur en cravate."
+    target: none
+    enabled: true
+    mj_intro: "Tu es l'escroc : brouille les pistes, parle en énigmes et vends du sable au désert."
+  marionnettiste:
+    name: "Marionnettiste"
+    objective: "Le bot t'a désigné une marionnette ; il lui relaie anonymement tes ordres. Gagne si au moins 3 ordres sont exécutés ET ton équipe gagne."
+    target: other_player
+    enabled: true
+    mj_intro: "Tu es le marionnettiste. Tire les ficelles en secret, petit poulpe du contrôle à distance."
+  voleur:
+    name: "Voleur"
+    objective: "Une fois, entre la minute 8 et 15, tu peux échanger ton rôle avec un autre joueur ; tu gagnes avec l'objectif du rôle volé. Braquage de personnalité inclus."
+    target: none
+    enabled: true
+    mj_intro: "Tu es le voleur : choisis ta victime au bon moment et repars avec son identité comme un pigeon en trench-coat."
