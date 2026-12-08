@@ -136,7 +136,7 @@ class Game:
 
     def set_match_result(self, won: bool) -> None:
         if self.phase not in (Phase.DEBATE, Phase.VOTE) or type(won) is not bool:
-            raise GameError("Le r?sultat de partie se r?gle pendant le d?bat ou le vote.")
+            raise GameError("Le résultat de partie se règle pendant le débat ou le vote.")
         self._won = won
 
     def _auto_done(self, player: Player) -> bool:
@@ -147,10 +147,10 @@ class Game:
 
     def declare_objective(self, user_id: int, done: bool) -> None:
         if self.phase not in (Phase.DEBATE, Phase.VOTE) or type(done) is not bool:
-            raise GameError("Les objectifs se d?clarent pendant le d?bat ou le vote.")
+            raise GameError("Les objectifs se déclarent pendant le débat ou le vote.")
         player = self.player(user_id)
         if player.role_id in self.config.scoring.auto_objectives:
-            raise GameError("Cet objectif est calcul? automatiquement.")
+            raise GameError("Cet objectif est calculé automatiquement.")
         self._objectives[user_id] = done
 
     def missing_declarations(self) -> list[int]:
@@ -164,7 +164,7 @@ class Game:
         if not isinstance(guesses, dict) or set(guesses) != expected:
             raise GameError("Le vote doit contenir exactement les autres joueurs.")
         if any(not isinstance(r, str) or r not in self.config.roles or not self.config.roles[r].enabled for r in guesses.values()):
-            raise GameError("Le vote contient un r?le inconnu ou non devinable.")
+            raise GameError("Le vote contient un rôle inconnu ou non devinable.")
         self._votes[voter_id] = dict(guesses)
 
     def missing_voters(self) -> list[int]:
@@ -179,14 +179,14 @@ class Game:
 
     def show_results(self) -> None:
         if self.phase is not Phase.VOTE:
-            raise GameError("Les r?sultats ne peuvent ?tre montr?s qu'apr?s le vote.")
+            raise GameError("Les résultats ne peuvent être montrés qu'après le vote.")
         if not self.all_voted() or self.missing_declarations() or self._won is None:
-            raise GameError("Il manque des votes, des d?clarations ou le r?sultat de la partie.")
+            raise GameError("Il manque des votes, des déclarations ou le résultat de la partie.")
         self.phase = Phase.RESULTS
 
     def compute_results(self) -> GameResults:
         if self.phase is not Phase.RESULTS:
-            raise GameError("Les r?sultats sont disponibles apr?s leur affichage.")
+            raise GameError("Les résultats sont disponibles après leur affichage.")
         cfg, rows = self.config.scoring, []
         for p in self.players:
             correct = sum(self._votes[v].get(p.user_id) in (p.initial_role_id, p.role_id) for v in self._votes if v != p.user_id)

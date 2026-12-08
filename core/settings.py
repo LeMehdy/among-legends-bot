@@ -15,6 +15,7 @@ class SettingsError(ValueError):
 class Settings:
     token: str
     guild_id: int | None
+    db_path: str = "data/among_legends.db"
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -25,4 +26,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     raw_guild = env.get("GUILD_ID", "").strip()
     if raw_guild and not raw_guild.isdigit():
         raise SettingsError(f"GUILD_ID invalide : {raw_guild!r}")
-    return Settings(token=token, guild_id=int(raw_guild) if raw_guild else None)
+    db_path = env.get("DB_PATH", "data/among_legends.db").strip() or "data/among_legends.db"
+    return Settings(token=token, guild_id=int(raw_guild) if raw_guild else None, db_path=db_path)

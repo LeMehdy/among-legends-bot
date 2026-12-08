@@ -10,7 +10,13 @@ def test_load_settings_ok():
 
 
 def test_guild_id_optional():
-    assert load_settings({"DISCORD_TOKEN": "abc"}).guild_id is None
+    settings = load_settings({"DISCORD_TOKEN": "abc"})
+    assert settings.guild_id is None
+    assert settings.db_path == "data/among_legends.db"
+
+
+def test_db_path_from_environment():
+    assert load_settings({"DISCORD_TOKEN": "abc", "DB_PATH": "custom.sqlite"}).db_path == "custom.sqlite"
 
 
 def test_missing_token():

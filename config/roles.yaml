@@ -84,15 +84,15 @@ timers:
     start: random
     messages:
       allie:
-      - 'Le ma?tre du jeu : alli?, cerveau sous garantie limit?e.'
-      - 'Le ma?tre du jeu : prot?ge la team, petit gobelin du bon sens.'
-      - 'Le ma?tre du jeu : mode alli? activ?, dopamine homologu?e.'
-      - 'Le ma?tre du jeu : ta loyaut? vient de charger ? 2%.'
+      - 'Le maître du jeu : allié, cerveau sous garantie limitée.'
+      - 'Le maître du jeu : protège la team, petit gobelin du bon sens.'
+      - 'Le maître du jeu : mode allié activé, dopamine homologuée.'
+      - 'Le maître du jeu : ta loyauté vient de charger à 2%.'
       imposteur:
-      - 'Le ma?tre du jeu : imposteur, chaos mais avec politesse.'
-      - 'Le ma?tre du jeu : sabote doucement, le drama est d?j? patch?.'
-      - 'Le ma?tre du jeu : trahis avec l??nergie d?un grille-pain furtif.'
-      - 'Le ma?tre du jeu : mode m?chant de dessin anim?, z?ro toxicit?.'
+      - 'Le maître du jeu : imposteur, chaos mais avec politesse.'
+      - 'Le maître du jeu : sabote doucement, le drama est déjà patché.'
+      - 'Le maître du jeu : trahis avec l’énergie d’un grille-pain furtif.'
+      - 'Le maître du jeu : mode méchant de dessin animé, zéro toxicité.'
   droide:
     first_order_min_minute: 2
     first_order_max_minute: 5
@@ -111,13 +111,13 @@ timers:
     - Regarde la minimap trois fois, le conseil des pixels l’exige
     - Frappe un sbire puis recule comme s’il t’avait insulté
     - Ping la tour alliée pour lui souhaiter une bonne journée
-    - Fais un petit d?tour par une plante, tourisme pixelis?.
-    - Laisse un sbire vivre deux secondes, acte de charit?.
-    - Ping une fois le vide comme si tu avais re?u une proph?tie.
+    - Fais un petit détour par une plante, tourisme pixelisé.
+    - Laisse un sbire vivre deux secondes, acte de charité.
+    - Ping une fois le vide comme si tu avais reçu une prophétie.
     - Fais trois pas dans une direction, navigation premium.
-    - Regarde ton inventaire et hoche mentalement la t?te.
-    - Attends un instant pr?s d?un mur, r?union strat?gique.
-    - Lance une emote si tu en as une, conf?rence de presse.
+    - Regarde ton inventaire et hoche mentalement la tête.
+    - Attends un instant près d’un mur, réunion stratégique.
+    - Lance une emote si tu en as une, conférence de presse.
     - Tape une fois une jungle neutre puis reprends ta route.
   marionnettiste:
     max_orders: 5
@@ -158,9 +158,9 @@ scoring:
   auto_objectives:
     escroc: majority_wrong
   messages:
-    objective_success: "Objectif valid?, giga cerveau."
+    objective_success: "Objectif validé, giga cerveau."
     correct_guess: "Lecture parfaite, diff mental."
-    unmasked_penalty: "D?masqu?, ratio fatal."
+    unmasked_penalty: "Démasqué, ratio fatal."
     undetected_bonus: "Intouchable, aura +1000."
-    loss_penalty: "D?faite, la honte cosmique."
-    objective_failed: "Objectif rat?, angle mort."
+    loss_penalty: "Défaite, la honte cosmique."
+    objective_failed: "Objectif raté, angle mort."
