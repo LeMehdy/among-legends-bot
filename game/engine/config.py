@@ -37,23 +37,26 @@ class GameConfig:
 
 @dataclass(frozen=True)
 class DoubleFaceTimer:
-    switch_every_minutes: int
+    switch_min_minutes: int
+    switch_max_minutes: int
     start: str
-    messages: dict[str, str]
+    messages: dict[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
 class DroideTimer:
-    first_order_minute: int
-    every_minutes: int
+    first_order_min_minute: int
+    first_order_max_minute: int
+    every_min_minutes: int
+    every_max_minutes: int
     orders: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class MarionnettisteTimer:
     max_orders: int
-    cooldown_minutes: int
-    orders: tuple[str, ...]
+    max_length: int
+    suggestions: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -130,6 +133,19 @@ def parse_config(data: dict) -> GameConfig:
             raise ConfigError(f"{label}.{key} doit être un entier supérieur à zéro.")
         return value
 
+    def nonnegative_int(mapping: dict, key: str, label: str) -> int:
+        value = _required(mapping, key, label)
+        if type(value) is not int or value < 0:
+            raise ConfigError(f"{label}.{key} doit être un entier supérieur ou égal à zéro.")
+        return value
+
+    def check_range(mapping: dict, minimum: str, maximum: str, label: str) -> tuple[int, int]:
+        low = positive_int(mapping, minimum, label)
+        high = positive_int(mapping, maximum, label)
+        if low > high:
+            raise ConfigError(f"{label}.{minimum} doit être inférieur ou égal à {maximum}.")
+        return low, high
+
     def text_list(mapping: dict, key: str, label: str, minimum: int = 1) -> tuple[str, ...]:
         value = _required(mapping, key, label)
         if not isinstance(value, list) or len(value) < minimum or any(not isinstance(item, str) or not item.strip() for item in value):
@@ -139,14 +155,13 @@ def parse_config(data: dict) -> GameConfig:
     df = _mapping(_required(raw_timers, "double_face", "timers"), "timers.double_face")
     df_start = _required(df, "start", "timers.double_face")
     df_messages = _mapping(_required(df, "messages", "timers.double_face"), "timers.double_face.messages")
-    if df_start not in ("allie", "imposteur"):
-        raise ConfigError("timers.double_face.start doit valoir 'allie' ou 'imposteur'.")
-    if any(not isinstance(df_messages.get(k), str) or not df_messages[k].strip() for k in ("allie", "imposteur")):
-        raise ConfigError("timers.double_face.messages doit contenir les textes allie et imposteur.")
+    if df_start not in ("random", "allie", "imposteur"):
+        raise ConfigError("timers.double_face.start doit valoir 'random', 'allie' ou 'imposteur'.")
+    df_messages = {k: text_list(df_messages, k, "timers.double_face.messages", 4) for k in ("allie", "imposteur")}
     dro = _mapping(_required(raw_timers, "droide", "timers"), "timers.droide")
     mar = _mapping(_required(raw_timers, "marionnettiste", "timers"), "timers.marionnettiste")
     vol = _mapping(_required(raw_timers, "voleur", "timers"), "timers.voleur")
-    start_min = positive_int(vol, "window_start_minute", "timers.voleur")
+    start_min = nonnegative_int(vol, "window_start_minute", "timers.voleur")
     end_min = positive_int(vol, "window_end_minute", "timers.voleur")
     if start_min >= end_min:
         raise ConfigError("timers.voleur.window_start_minute doit être inférieur à window_end_minute.")
@@ -157,10 +172,13 @@ def parse_config(data: dict) -> GameConfig:
     objective = _required(vol, "victim_objective", "timers.voleur")
     if not isinstance(name, str) or not name.strip() or not isinstance(objective, str) or not objective.strip():
         raise ConfigError("timers.voleur victim_role_name et victim_objective doivent être des textes non vides.")
+    df_min, df_max = check_range(df, "switch_min_minutes", "switch_max_minutes", "timers.double_face")
+    d_first_min, d_first_max = check_range(dro, "first_order_min_minute", "first_order_max_minute", "timers.droide")
+    d_every_min, d_every_max = check_range(dro, "every_min_minutes", "every_max_minutes", "timers.droide")
     timers = TimerConfig(
-        DoubleFaceTimer(positive_int(df, "switch_every_minutes", "timers.double_face"), df_start, dict(df_messages)),
-        DroideTimer(positive_int(dro, "first_order_minute", "timers.droide"), positive_int(dro, "every_minutes", "timers.droide"), text_list(dro, "orders", "timers.droide", 12)),
-        MarionnettisteTimer(positive_int(mar, "max_orders", "timers.marionnettiste"), positive_int(mar, "cooldown_minutes", "timers.marionnettiste"), text_list(mar, "orders", "timers.marionnettiste", 10)),
+        DoubleFaceTimer(df_min, df_max, df_start, df_messages),
+        DroideTimer(d_first_min, d_first_max, d_every_min, d_every_max, text_list(dro, "orders", "timers.droide", 1)),
+        MarionnettisteTimer(positive_int(mar, "max_orders", "timers.marionnettiste"), positive_int(mar, "max_length", "timers.marionnettiste"), text_list(mar, "suggestions", "timers.marionnettiste", 1)),
         VoleurTimer(start_min, end_min, name, objective, dict(vol_messages)),
     )
     return GameConfig(GameRules(player_count, list(mandatory), unique), roles, timers)

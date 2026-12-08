@@ -43,6 +43,9 @@ class Game:
         self._puppet_orders: dict[int, int] = {}
         self._stolen = False
         self._role_state: dict[int, dict] = {}
+        self._double_times: list[float] = []
+        self._double_start = "allie"
+        self._droid_times: list[float] = []
 
     def join(self, user_id: int, name: str) -> Player:
         if self.phase is not Phase.LOBBY:
@@ -107,8 +110,17 @@ class Game:
         self._transition(Phase.ROLES_ASSIGNED, Phase.IN_GAME, "La partie ne peut commencer qu'après le tirage des rôles.")
         self.started_at = float(now)
         self._rng = rng if rng is not None else random.Random()
+        dt = self.config.timers.double_face
+        self._double_start = self._rng.choice(("allie", "imposteur")) if dt.start == "random" else dt.start
+        self._double_times = [0.0]
+        for _ in range(1000):
+            self._double_times.append(self._double_times[-1] + self._rng.uniform(dt.switch_min_minutes * 60, dt.switch_max_minutes * 60))
+        dro = self.config.timers.droide
+        self._droid_times = [self._rng.uniform(dro.first_order_min_minute * 60, dro.first_order_max_minute * 60)]
+        while self._droid_times[-1] < 3 * 3600:  # couvre largement une partie de LoL
+            self._droid_times.append(self._droid_times[-1] + self._rng.uniform(dro.every_min_minutes * 60, dro.every_max_minutes * 60))
         for p in self.players:
-            self._role_state[p.user_id] = {"allegiance": self.config.timers.double_face.start, "orders_sent": 0}
+            self._role_state[p.user_id] = {"allegiance": self._double_start, "orders_sent": 0}
 
     def start_debate(self) -> None:
         self._transition(Phase.IN_GAME, Phase.DEBATE, "Le débat ne peut commencer qu'après la partie.")
@@ -150,21 +162,20 @@ class Game:
         t = self.config.timers
         # Candidate tuples retain scheduled time for stable chronological ordering.
         holder = self._holder("double_face")
-        while holder and self._due_index["double_face"] * t.double_face.switch_every_minutes * 60 <= elapsed:
+        while holder and self._due_index["double_face"] < len(self._double_times) and self._double_times[self._due_index["double_face"]] <= elapsed:
             i = self._due_index["double_face"]
-            allegiance = t.double_face.start if i % 2 == 0 else ("imposteur" if t.double_face.start == "allie" else "allie")
+            allegiance = self._double_start if i % 2 == 0 else ("imposteur" if self._double_start == "allie" else "allie")
             self._role_state.setdefault(holder.user_id, {})["allegiance"] = allegiance
-            due.append((i * t.double_face.switch_every_minutes * 60, DoubleFaceSwitch(holder.user_id, t.double_face.messages[allegiance], allegiance)))
+            due.append((self._double_times[i], DoubleFaceSwitch(holder.user_id, self._rng.choice(t.double_face.messages[allegiance]), allegiance)))
             self._due_index["double_face"] += 1
             holder = self._holder("double_face")
         holder = self._holder("droide")
-        first = t.droide.first_order_minute * 60
-        while holder and first + self._due_index["droide"] * t.droide.every_minutes * 60 <= elapsed:
+        while holder and self._due_index["droide"] < len(self._droid_times) and self._droid_times[self._due_index["droide"]] <= elapsed:
             if not self._droid_cycle:
                 self._droid_cycle = list(t.droide.orders)
                 self._rng.shuffle(self._droid_cycle)
             order = self._droid_cycle.pop()
-            at = first + self._due_index["droide"] * t.droide.every_minutes * 60
+            at = self._droid_times[self._due_index["droide"]]
             due.append((at, DroidOrder(holder.user_id, f"Le maître du jeu exige : {order}", order)))
             self._due_index["droide"] += 1
             holder = self._holder("droide")
@@ -185,13 +196,20 @@ class Game:
         if now is None:
             state = self._role_state.get(user_id, {})
             return state.get("allegiance", self.config.timers.double_face.start)
-        count = int(max(0, now - self.started_at) // (self.config.timers.double_face.switch_every_minutes * 60))
-        return self.config.timers.double_face.start if count % 2 == 0 else ("imposteur" if self.config.timers.double_face.start == "allie" else "allie")
+        elapsed = max(0, now - self.started_at)
+        count = sum(at <= elapsed for at in self._double_times) - 1
+        return self._double_start if count % 2 == 0 else ("imposteur" if self._double_start == "allie" else "allie")
 
     def orders_sent(self, user_id: int) -> int:
         return self._role_state.get(user_id, {}).get("orders_sent", 0)
 
-    def puppet_order(self, user_id: int, order_index: int, now: float) -> PuppetOrder:
+    def suggest_puppet_orders(self, user_id: int, k: int = 3) -> list[str]:
+        if self.phase is not Phase.IN_GAME or self.player(user_id).role_id != "marionnettiste":
+            raise GameError("Seul le marionnettiste peut demander des suggestions en partie.")
+        suggestions = self.config.timers.marionnettiste.suggestions
+        return self._rng.sample(suggestions, min(max(0, k), len(suggestions)))
+
+    def puppet_order(self, user_id: int, text: str, now: float) -> PuppetOrder:
         if self.phase is not Phase.IN_GAME:
             raise GameError("Cette action est disponible seulement en partie.")
         p = self.player(user_id)
@@ -201,16 +219,12 @@ class Game:
         state = self._role_state.setdefault(user_id, {"orders_sent": 0})
         if state.get("orders_sent", 0) >= cfg.max_orders:
             raise GameError("Le nombre maximal d'ordres est atteint.")
-        if order_index < 0 or order_index >= len(cfg.orders):
-            raise GameError("Index d'ordre invalide.")
-        last = state.get("last_order_at")
-        if last is not None and now - last < cfg.cooldown_minutes * 60:
-            raise GameError("Le marionnettiste doit attendre avant son prochain ordre.")
+        if not isinstance(text, str) or not text.strip() or len(text.strip()) > cfg.max_length:
+            raise GameError(f"L'ordre doit contenir entre 1 et {cfg.max_length} caractères.")
         if p.target_id is None:
             raise GameError("Le marionnettiste n'a pas de cible.")
         state["orders_sent"] = state.get("orders_sent", 0) + 1
-        state["last_order_at"] = now
-        order = cfg.orders[order_index]
+        order = text.strip()
         return PuppetOrder(p.target_id, f"Le maître du jeu t'ordonne : {order}", order)
 
     def steal_role(self, user_id: int, target_id: int, now: float) -> RoleStolen:

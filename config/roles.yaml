@@ -1,105 +1,147 @@
 game:
   player_count: 5
-  mandatory_roles: [imposteur]
+  mandatory_roles:
+  - imposteur
   unique_roles: true
 roles:
   imposteur:
-    name: "Imposteur"
-    objective: "Fais perdre ton équipe sans te faire démasquer. Sabote avec l'énergie d'un grille-pain qui a découvert le chaos."
+    name: Imposteur
+    objective: Fais perdre ton équipe sans te faire démasquer. Sabote avec l'énergie
+      d'un grille-pain qui a découvert le chaos.
     target: none
     enabled: true
-    mj_intro: "Tu es l'imposteur : fais perdre ta team, mais garde ton masque mieux qu'un main Yasuo garde son ego."
+    mj_intro: 'Tu es l''imposteur : fais perdre ta team, mais garde ton masque mieux
+      qu''un main Yasuo garde son ego.'
   droide:
-    name: "Droïde"
-    objective: "Gagne en respectant les ordres reçus du bot pendant la partie. Bips obligatoires, dignité facultative."
+    name: Droïde
+    objective: Gagne en respectant les ordres reçus du bot pendant la partie. Bips
+      obligatoires, dignité facultative.
     target: none
     enabled: true
-    mj_intro: "Bip boop, tu es le droïde. Exécute les ordres, petite machine à café sous stéroïdes."
+    mj_intro: Bip boop, tu es le droïde. Exécute les ordres, petite machine à café
+      sous stéroïdes.
   serpentin:
-    name: "Serpentin"
-    objective: "Gagne en ayant le plus de morts ET le plus de dégâts de ton équipe. Le serpent comptable réclame ses statistiques."
+    name: Serpentin
+    objective: Gagne en ayant le plus de morts ET le plus de dégâts de ton équipe.
+      Le serpent comptable réclame ses statistiques.
     target: none
     enabled: true
-    mj_intro: "Tu es le serpentin : ramasse morts et dégâts comme un aspirateur maudit dans la faille."
+    mj_intro: 'Tu es le serpentin : ramasse morts et dégâts comme un aspirateur maudit
+      dans la faille.'
   double_face:
-    name: "Double-face"
-    objective: "Alterne toutes les 7 minutes entre allié (tu dois gagner) et imposteur (tu dois perdre). Ta loyauté a le Wi-Fi instable."
+    name: Double-face
+    objective: Alterne toutes les 7 minutes entre allié (tu dois gagner) et imposteur
+      (tu dois perdre). Ta loyauté a le Wi-Fi instable.
     target: none
     enabled: true
-    mj_intro: "Tu es double-face. Ton alignement change avec le minuteur, comme une pièce lancée par un gobelin."
+    mj_intro: Tu es double-face. Ton alignement change avec le minuteur, comme une
+      pièce lancée par un gobelin.
   super_heros:
-    name: "Super-héros"
-    objective: "Gagne avec le plus de dégâts, de kills et d'assists ; une défaite te vaut un gros malus. Cape, ego et statistiques au maximum."
+    name: Super-héros
+    objective: Gagne avec le plus de dégâts, de kills et d'assists ; une défaite te
+      vaut un gros malus. Cape, ego et statistiques au maximum.
     target: none
     enabled: true
-    mj_intro: "Tu es le super-héros : carry ta team ou subis le malus cosmique des collants trop serrés."
+    mj_intro: 'Tu es le super-héros : carry ta team ou subis le malus cosmique des
+      collants trop serrés.'
   romeo:
-    name: "Roméo"
-    objective: "Le bot t'a désigné une Juliette. Chaque fois qu'elle meurt, tu dois mourir toi aussi dans les 60 secondes. Romantisme ou inting, même combat."
+    name: Roméo
+    objective: Le bot t'a désigné une Juliette. Chaque fois qu'elle meurt, tu dois
+      mourir toi aussi dans les 60 secondes. Romantisme ou inting, même combat.
     target: other_player
     enabled: true
-    mj_intro: "Tu es Roméo. Ta Juliette est désignée en secret : si elle tombe, tu as 60 secondes pour rejoindre le drama."
+    mj_intro: 'Tu es Roméo. Ta Juliette est désignée en secret : si elle tombe, tu
+      as 60 secondes pour rejoindre le drama.'
   escroc:
-    name: "Escroc"
-    objective: "Gagne si la majorité des joueurs se trompe sur ton rôle au vote final. Mens avec l'aplomb d'un raton laveur en cravate."
+    name: Escroc
+    objective: Gagne si la majorité des joueurs se trompe sur ton rôle au vote final.
+      Mens avec l'aplomb d'un raton laveur en cravate.
     target: none
     enabled: true
-    mj_intro: "Tu es l'escroc : brouille les pistes, parle en énigmes et vends du sable au désert."
+    mj_intro: 'Tu es l''escroc : brouille les pistes, parle en énigmes et vends du
+      sable au désert.'
   marionnettiste:
-    name: "Marionnettiste"
-    objective: "Le bot t'a désigné une marionnette ; il lui relaie anonymement tes ordres. Gagne si au moins 3 ordres sont exécutés ET ton équipe gagne."
+    name: Marionnettiste
+    objective: Le bot t'a désigné une marionnette ; il lui relaie anonymement tes
+      ordres. Gagne si au moins 3 ordres sont exécutés ET ton équipe gagne.
     target: other_player
     enabled: true
-    mj_intro: "Tu es le marionnettiste. Tire les ficelles en secret, petit poulpe du contrôle à distance."
+    mj_intro: Tu es le marionnettiste. Tire les ficelles en secret, petit poulpe du
+      contrôle à distance.
   voleur:
-    name: "Voleur"
-    objective: "Une fois, entre la minute 8 et 15, tu peux échanger ton rôle avec un autre joueur ; tu gagnes avec l'objectif du rôle volé. Braquage de personnalité inclus."
+    name: Voleur
+    objective: Une fois, entre la minute 8 et 15, tu peux échanger ton rôle avec un
+      autre joueur ; tu gagnes avec l'objectif du rôle volé. Braquage de personnalité
+      inclus.
     target: none
     enabled: true
-    mj_intro: "Tu es le voleur : choisis ta victime au bon moment et repars avec son identité comme un pigeon en trench-coat."
+    mj_intro: 'Tu es le voleur : choisis ta victime au bon moment et repars avec son
+      identité comme un pigeon en trench-coat.'
 timers:
   double_face:
-    switch_every_minutes: 7
-    start: allie
+    switch_min_minutes: 4
+    switch_max_minutes: 10
+    start: random
     messages:
-      allie: "Le maître du jeu proclame : tu es allié, cerveau en période d’essai."
-      imposteur: "Le maître du jeu proclame : imposteur ! Ta boussole morale a pris un trampoline."
+      allie:
+      - 'Le ma?tre du jeu : alli?, cerveau sous garantie limit?e.'
+      - 'Le ma?tre du jeu : prot?ge la team, petit gobelin du bon sens.'
+      - 'Le ma?tre du jeu : mode alli? activ?, dopamine homologu?e.'
+      - 'Le ma?tre du jeu : ta loyaut? vient de charger ? 2%.'
+      imposteur:
+      - 'Le ma?tre du jeu : imposteur, chaos mais avec politesse.'
+      - 'Le ma?tre du jeu : sabote doucement, le drama est d?j? patch?.'
+      - 'Le ma?tre du jeu : trahis avec l??nergie d?un grille-pain furtif.'
+      - 'Le ma?tre du jeu : mode m?chant de dessin anim?, z?ro toxicit?.'
   droide:
-    first_order_minute: 3
-    every_minutes: 5
+    first_order_min_minute: 2
+    first_order_max_minute: 5
+    every_min_minutes: 2
+    every_max_minutes: 6
     orders:
-      - "Ping 3 fois le drake sans raison"
-      - "Achète une pink ward maintenant"
-      - "Fais un détour cérémoniel par le buisson le plus proche"
-      - "Émote devant ta tour comme si elle venait de gagner Worlds"
-      - "Ping ton ultime une fois, même si personne n’a demandé"
-      - "Va saluer le carapateur avec un ping respectueux"
-      - "Reste immobile deux secondes pour recalibrer tes boulons"
-      - "Place une ward dans un endroit que tu traverses déjà"
-      - "Fais un ping danger sur un lieu parfaitement tranquille"
-      - "Regarde la minimap trois fois, le conseil des pixels l’exige"
-      - "Frappe un sbire puis recule comme s’il t’avait insulté"
-      - "Ping la tour alliée pour lui souhaiter une bonne journée"
+    - Ping 3 fois le drake sans raison
+    - Achète une pink ward maintenant
+    - Fais un détour cérémoniel par le buisson le plus proche
+    - Émote devant ta tour comme si elle venait de gagner Worlds
+    - Ping ton ultime une fois, même si personne n’a demandé
+    - Va saluer le carapateur avec un ping respectueux
+    - Reste immobile deux secondes pour recalibrer tes boulons
+    - Place une ward dans un endroit que tu traverses déjà
+    - Fais un ping danger sur un lieu parfaitement tranquille
+    - Regarde la minimap trois fois, le conseil des pixels l’exige
+    - Frappe un sbire puis recule comme s’il t’avait insulté
+    - Ping la tour alliée pour lui souhaiter une bonne journée
+    - Fais un petit d?tour par une plante, tourisme pixelis?.
+    - Laisse un sbire vivre deux secondes, acte de charit?.
+    - Ping une fois le vide comme si tu avais re?u une proph?tie.
+    - Fais trois pas dans une direction, navigation premium.
+    - Regarde ton inventaire et hoche mentalement la t?te.
+    - Attends un instant pr?s d?un mur, r?union strat?gique.
+    - Lance une emote si tu en as une, conf?rence de presse.
+    - Tape une fois une jungle neutre puis reprends ta route.
   marionnettiste:
     max_orders: 5
-    cooldown_minutes: 2
-    orders:
-      - "Ping 3 fois le drake sans raison"
-      - "Achète une pink ward maintenant"
-      - "Fais un détour cérémoniel par le buisson le plus proche"
-      - "Émote devant ta tour comme si elle venait de gagner Worlds"
-      - "Ping ton ultime une fois, même si personne n’a demandé"
-      - "Va saluer le carapateur avec un ping respectueux"
-      - "Reste immobile deux secondes pour recalibrer tes boulons"
-      - "Place une ward dans un endroit que tu traverses déjà"
-      - "Fais un ping danger sur un lieu parfaitement tranquille"
-      - "Regarde la minimap trois fois, le conseil des pixels l’exige"
+    max_length: 200
+    suggestions:
+    - Ping 3 fois le drake sans raison
+    - Achète une pink ward maintenant
+    - Fais un détour cérémoniel par le buisson le plus proche
+    - Émote devant ta tour comme si elle venait de gagner Worlds
+    - Ping ton ultime une fois, même si personne n’a demandé
+    - Va saluer le carapateur avec un ping respectueux
+    - Reste immobile deux secondes pour recalibrer tes boulons
+    - Place une ward dans un endroit que tu traverses déjà
+    - Fais un ping danger sur un lieu parfaitement tranquille
+    - Regarde la minimap trois fois, le conseil des pixels l’exige
   voleur:
-    window_start_minute: 8
+    window_start_minute: 0
     window_end_minute: 15
-    victim_role_name: "Vol\u00e9"
-    victim_objective: "Gagne la partie avec ton équipe. Le braquage est terminé, retourne à la file avec dignité."
+    victim_role_name: Volé
+    victim_objective: Gagne la partie avec ton équipe. Le braquage est terminé, retourne
+      à la file avec dignité.
     messages:
-      window_open: "La fenêtre du vol est ouverte. Le maître du jeu sort son masque de pigeon fiscal."
-      window_close: "La fenêtre du vol se referme. Le pigeon range son trench-coat."
-      victim: "Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant Volé : gagne avec ton équipe."
+      window_open: La fenêtre du vol est ouverte. Le maître du jeu sort son masque
+        de pigeon fiscal.
+      window_close: La fenêtre du vol se referme. Le pigeon range son trench-coat.
+      victim: 'Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant
+        Volé : gagne avec ton équipe.'

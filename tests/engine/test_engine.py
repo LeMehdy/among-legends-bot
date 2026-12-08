@@ -17,7 +17,7 @@ def config():
 def config_data():
     return {
         "game": {"player_count": 2, "mandatory_roles": ["alpha"], "unique_roles": True},
-        "timers": {"double_face": {"switch_every_minutes": 7, "start": "allie", "messages": {"allie": "a", "imposteur": "b"}}, "droide": {"first_order_minute": 3, "every_minutes": 5, "orders": ["o"] * 12}, "marionnettiste": {"max_orders": 5, "cooldown_minutes": 2, "orders": ["o"] * 10}, "voleur": {"window_start_minute": 8, "window_end_minute": 15, "victim_role_name": "Vol?", "victim_objective": "Gagner", "messages": {"window_open": "a", "window_close": "b", "victim": "c"}}},
+        "timers": {"double_face": {"switch_min_minutes": 4, "switch_max_minutes": 10, "start": "allie", "messages": {"allie": ["a"]*4, "imposteur": ["b"]*4}}, "droide": {"first_order_min_minute": 2, "first_order_max_minute": 5, "every_min_minutes": 2, "every_max_minutes": 6, "orders": ["o"] * 12}, "marionnettiste": {"max_orders": 5, "max_length": 200, "suggestions": ["o"] * 10}, "voleur": {"window_start_minute": 8, "window_end_minute": 15, "victim_role_name": "Vol?", "victim_objective": "Gagner", "messages": {"window_open": "a", "window_close": "b", "victim": "c"}}},
         "roles": {
             "alpha": {"name": "A", "objective": "A", "target": "none", "enabled": True, "mj_intro": "A"},
             "beta": {"name": "B", "objective": "B", "target": "other_player", "enabled": True, "mj_intro": "B"},
