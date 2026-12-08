@@ -170,6 +170,10 @@ class Game:
     def missing_voters(self) -> list[int]:
         return [p.user_id for p in self.players if p.user_id not in self._votes]
 
+    def votes(self) -> dict[int, dict[int, str]]:
+        """Return a defensive copy of submitted guesses (voter -> target -> role)."""
+        return {voter_id: dict(guesses) for voter_id, guesses in self._votes.items()}
+
     def all_voted(self) -> bool:
         return not self.missing_voters()
 
