@@ -33,6 +33,19 @@ class GameConfig:
     rules: GameRules
     roles: dict[str, RoleDef]
     timers: "TimerConfig"
+    scoring: "ScoringConfig"
+
+
+@dataclass(frozen=True)
+class ScoringConfig:
+    objective_success: int
+    correct_guess: int
+    unmasked_penalty: int
+    undetected_roles: tuple[str, ...]
+    undetected_bonus: int
+    loss_penalties: dict[str, int]
+    auto_objectives: dict[str, str]
+    messages: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -181,7 +194,30 @@ def parse_config(data: dict) -> GameConfig:
         MarionnettisteTimer(positive_int(mar, "max_orders", "timers.marionnettiste"), positive_int(mar, "max_length", "timers.marionnettiste"), text_list(mar, "suggestions", "timers.marionnettiste", 1)),
         VoleurTimer(start_min, end_min, name, objective, dict(vol_messages)),
     )
-    return GameConfig(GameRules(player_count, list(mandatory), unique), roles, timers)
+    raw_scoring = _mapping(_required(root, "scoring", "configuration"), "scoring")
+    objective_success = _required(raw_scoring, "objective_success", "scoring")
+    correct_guess = _required(raw_scoring, "correct_guess", "scoring")
+    unmasked_penalty = _required(raw_scoring, "unmasked_penalty", "scoring")
+    if any(type(x) is not int for x in (objective_success, correct_guess, unmasked_penalty)) or objective_success < 0 or correct_guess < 0 or unmasked_penalty > 0:
+        raise ConfigError("scoring objective_success/correct_guess doivent être positifs et unmasked_penalty négatif ou nul.")
+    bonus = _mapping(_required(raw_scoring, "undetected_bonus", "scoring"), "scoring.undetected_bonus")
+    bonus_points = _required(bonus, "points", "scoring.undetected_bonus")
+    bonus_roles = _required(bonus, "roles", "scoring.undetected_bonus")
+    if type(bonus_points) is not int or bonus_points < 0 or not isinstance(bonus_roles, list) or any(r not in roles or not roles[r].enabled for r in bonus_roles):
+        raise ConfigError("scoring.undetected_bonus invalide ou rôle inconnu/désactivé.")
+    loss = _mapping(_required(raw_scoring, "loss_penalty", "scoring"), "scoring.loss_penalty")
+    loss = {r: v for r, v in loss.items()}
+    if any(r not in roles or not roles[r].enabled or type(v) is not int or v > 0 for r, v in loss.items()):
+        raise ConfigError("scoring.loss_penalty contient un rôle invalide ou une pénalité positive.")
+    auto = _mapping(_required(raw_scoring, "auto_objectives", "scoring"), "scoring.auto_objectives")
+    if any(r not in roles or not roles[r].enabled or condition != "majority_wrong" for r, condition in auto.items()):
+        raise ConfigError("scoring.auto_objectives contient un rôle ou une condition invalide.")
+    messages_raw = _mapping(_required(raw_scoring, "messages", "scoring"), "scoring.messages")
+    message_keys = ("objective_success", "correct_guess", "unmasked_penalty", "undetected_bonus", "loss_penalty", "objective_failed")
+    if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in message_keys):
+        raise ConfigError("scoring.messages doit fournir un texte non vide pour chaque ligne.")
+    scoring = ScoringConfig(objective_success, correct_guess, unmasked_penalty, tuple(bonus_roles), bonus_points, loss, dict(auto), {k: messages_raw[k] for k in message_keys})
+    return GameConfig(GameRules(player_count, list(mandatory), unique), roles, timers, scoring)
 
 
 def load_config(path: str | Path) -> GameConfig:

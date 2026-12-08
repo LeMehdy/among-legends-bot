@@ -6,6 +6,7 @@ from enum import Enum, auto
 
 from .config import GameConfig, RoleDef
 from .events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
+from .results import GameResults, PlayerResult, ScoreLine
 
 
 class Phase(Enum):
@@ -24,6 +25,7 @@ class Player:
     name: str
     role_id: str | None = None
     target_id: int | None = None
+    initial_role_id: str | None = None
 
 
 class GameError(Exception):
@@ -46,6 +48,9 @@ class Game:
         self._double_times: list[float] = []
         self._double_start = "allie"
         self._droid_times: list[float] = []
+        self._votes: dict[int, dict[int, str]] = {}
+        self._objectives: dict[int, bool] = {}
+        self._won: bool | None = None
 
     def join(self, user_id: int, name: str) -> Player:
         if self.phase is not Phase.LOBBY:
@@ -96,6 +101,7 @@ class Game:
         rng.shuffle(selected)
         for player, role_id in zip(self.players, selected):
             player.role_id = role_id
+            player.initial_role_id = role_id
             player.target_id = None
             if self.config.roles[role_id].target == "other_player":
                 player.target_id = rng.choice([p.user_id for p in self.players if p.user_id != player.user_id])
@@ -128,8 +134,70 @@ class Game:
     def start_vote(self) -> None:
         self._transition(Phase.DEBATE, Phase.VOTE, "Le vote ne peut commencer qu'après le débat.")
 
+    def set_match_result(self, won: bool) -> None:
+        if self.phase not in (Phase.DEBATE, Phase.VOTE) or type(won) is not bool:
+            raise GameError("Le r?sultat de partie se r?gle pendant le d?bat ou le vote.")
+        self._won = won
+
+    def _auto_done(self, player: Player) -> bool:
+        if self.config.scoring.auto_objectives.get(player.role_id) == "majority_wrong":
+            guesses = [self._votes[v].get(player.user_id) for v in self._votes if v != player.user_id]
+            return sum(g not in (player.initial_role_id, player.role_id) for g in guesses) > (len(self.players) - 1) / 2
+        return False
+
+    def declare_objective(self, user_id: int, done: bool) -> None:
+        if self.phase not in (Phase.DEBATE, Phase.VOTE) or type(done) is not bool:
+            raise GameError("Les objectifs se d?clarent pendant le d?bat ou le vote.")
+        player = self.player(user_id)
+        if player.role_id in self.config.scoring.auto_objectives:
+            raise GameError("Cet objectif est calcul? automatiquement.")
+        self._objectives[user_id] = done
+
+    def missing_declarations(self) -> list[int]:
+        return [p.user_id for p in self.players if p.role_id not in self.config.scoring.auto_objectives and p.user_id not in self._objectives]
+
+    def submit_vote(self, voter_id: int, guesses: dict[int, str]) -> None:
+        if self.phase is not Phase.VOTE:
+            raise GameError("Le vote est disponible uniquement pendant la phase VOTE.")
+        self.player(voter_id)
+        expected = {p.user_id for p in self.players if p.user_id != voter_id}
+        if not isinstance(guesses, dict) or set(guesses) != expected:
+            raise GameError("Le vote doit contenir exactement les autres joueurs.")
+        if any(not isinstance(r, str) or r not in self.config.roles or not self.config.roles[r].enabled for r in guesses.values()):
+            raise GameError("Le vote contient un r?le inconnu ou non devinable.")
+        self._votes[voter_id] = dict(guesses)
+
+    def missing_voters(self) -> list[int]:
+        return [p.user_id for p in self.players if p.user_id not in self._votes]
+
+    def all_voted(self) -> bool:
+        return not self.missing_voters()
+
     def show_results(self) -> None:
-        self._transition(Phase.VOTE, Phase.RESULTS, "Les résultats ne peuvent être montrés qu'après le vote.")
+        if self.phase is not Phase.VOTE:
+            raise GameError("Les r?sultats ne peuvent ?tre montr?s qu'apr?s le vote.")
+        if not self.all_voted() or self.missing_declarations() or self._won is None:
+            raise GameError("Il manque des votes, des d?clarations ou le r?sultat de la partie.")
+        self.phase = Phase.RESULTS
+
+    def compute_results(self) -> GameResults:
+        if self.phase is not Phase.RESULTS:
+            raise GameError("Les r?sultats sont disponibles apr?s leur affichage.")
+        cfg, rows = self.config.scoring, []
+        for p in self.players:
+            correct = sum(self._votes[v].get(p.user_id) in (p.initial_role_id, p.role_id) for v in self._votes if v != p.user_id)
+            unmasked = correct > (len(self.players) - 1) / 2
+            done = self._auto_done(p) if p.role_id in cfg.auto_objectives else self._objectives[p.user_id]
+            lines = []
+            def add(key, points):
+                lines.append(ScoreLine(key, cfg.messages[key], points))
+            add("objective_success" if done else "objective_failed", cfg.objective_success if done else 0)
+            if correct: add("correct_guess", correct * cfg.correct_guess)
+            if unmasked: add("unmasked_penalty", cfg.unmasked_penalty)
+            elif p.role_id in cfg.undetected_roles: add("undetected_bonus", cfg.undetected_bonus)
+            if not self._won and p.role_id in cfg.loss_penalties: add("loss_penalty", cfg.loss_penalties[p.role_id])
+            rows.append(PlayerResult(p.user_id, p.name, p.initial_role_id, p.role_id, p.target_id, done, unmasked, correct, tuple(lines), sum(x.points for x in lines)))
+        return GameResults(tuple(rows), tuple(sorted(rows, key=lambda x: (-x.total, x.name))))
 
     def cancel(self) -> None:
         if self.phase in (Phase.RESULTS, Phase.CANCELLED):

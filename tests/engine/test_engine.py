@@ -130,6 +130,12 @@ def test_transitions_and_invalid_transitions(config):
     with pytest.raises(GameError):
         game.show_results()
     game.start_vote()
+    for voter in range(1, 6):
+        game.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter})
+    for player in game.players:
+        if player.role_id != "escroc":
+            game.declare_objective(player.user_id, True)
+    game.set_match_result(True)
     game.show_results()
     assert game.phase is Phase.RESULTS
     with pytest.raises(GameError):

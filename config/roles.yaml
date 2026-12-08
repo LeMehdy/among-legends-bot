@@ -145,3 +145,22 @@ timers:
       window_close: La fenêtre du vol se referme. Le pigeon range son trench-coat.
       victim: 'Le maître du jeu t’annonce que ton rôle a été volé. Tu es maintenant
         Volé : gagne avec ton équipe.'
+
+scoring:
+  objective_success: 3
+  correct_guess: 1
+  unmasked_penalty: -3
+  undetected_bonus:
+    roles: [imposteur, escroc]
+    points: 2
+  loss_penalty:
+    super_heros: -2
+  auto_objectives:
+    escroc: majority_wrong
+  messages:
+    objective_success: "Objectif valid?, giga cerveau."
+    correct_guess: "Lecture parfaite, diff mental."
+    unmasked_penalty: "D?masqu?, ratio fatal."
+    undetected_bonus: "Intouchable, aura +1000."
+    loss_penalty: "D?faite, la honte cosmique."
+    objective_failed: "Objectif rat?, angle mort."
