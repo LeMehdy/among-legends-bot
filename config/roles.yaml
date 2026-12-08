@@ -3,6 +3,8 @@ game:
   mandatory_roles:
   - imposteur
   unique_roles: true
+  test_mode: true
+  test_interval_seconds: 30
 roles:
   imposteur:
     name: Imposteur
@@ -147,6 +149,11 @@ timers:
         Volé : gagne avec ton équipe.'
 
 scoring:
+  side_quest:
+    guess_puppet: 1
+    puppet_finds_puppeteer: 2
+    puppeteer_hidden: 2
+    puppeteer_min_orders: 2
   objective_success: 3
   correct_guess: 1
   unmasked_penalty: -3

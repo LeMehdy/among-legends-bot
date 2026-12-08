@@ -27,3 +27,5 @@ class PlayerResult:
 class GameResults:
     players: tuple[PlayerResult, ...]
     ranking: tuple[PlayerResult, ...]
+    puppeteer_id: int | None = None
+    puppet_id: int | None = None

@@ -119,12 +119,15 @@ class Game:
         dt = self.config.timers.double_face
         self._double_start = self._rng.choice(("allie", "imposteur")) if dt.start == "random" else dt.start
         self._double_times = [0.0]
+        interval = self.config.rules.test_interval_seconds
         for _ in range(1000):
-            self._double_times.append(self._double_times[-1] + self._rng.uniform(dt.switch_min_minutes * 60, dt.switch_max_minutes * 60))
+            delta = interval if self.config.rules.test_mode else self._rng.uniform(dt.switch_min_minutes * 60, dt.switch_max_minutes * 60)
+            self._double_times.append(self._double_times[-1] + delta)
         dro = self.config.timers.droide
-        self._droid_times = [self._rng.uniform(dro.first_order_min_minute * 60, dro.first_order_max_minute * 60)]
+        self._droid_times = [interval if self.config.rules.test_mode else self._rng.uniform(dro.first_order_min_minute * 60, dro.first_order_max_minute * 60)]
         while self._droid_times[-1] < 3 * 3600:  # couvre largement une partie de LoL
-            self._droid_times.append(self._droid_times[-1] + self._rng.uniform(dro.every_min_minutes * 60, dro.every_max_minutes * 60))
+            delta = interval if self.config.rules.test_mode else self._rng.uniform(dro.every_min_minutes * 60, dro.every_max_minutes * 60)
+            self._droid_times.append(self._droid_times[-1] + delta)
         for p in self.players:
             self._role_state[p.user_id] = {"allegiance": self._double_start, "orders_sent": 0}
 

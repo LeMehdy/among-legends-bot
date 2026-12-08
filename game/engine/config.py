@@ -26,6 +26,8 @@ class GameRules:
     player_count: int
     mandatory_roles: list[str]
     unique_roles: bool
+    test_mode: bool = False
+    test_interval_seconds: int = 30
 
 
 @dataclass(frozen=True)
@@ -217,7 +219,13 @@ def parse_config(data: dict) -> GameConfig:
     if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in message_keys):
         raise ConfigError("scoring.messages doit fournir un texte non vide pour chaque ligne.")
     scoring = ScoringConfig(objective_success, correct_guess, unmasked_penalty, tuple(bonus_roles), bonus_points, loss, dict(auto), {k: messages_raw[k] for k in message_keys})
-    return GameConfig(GameRules(player_count, list(mandatory), unique), roles, timers, scoring)
+    test_mode = game.get("test_mode", False)
+    test_interval_seconds = game.get("test_interval_seconds", 30)
+    if type(test_mode) is not bool:
+        raise ConfigError("game.test_mode doit être un booléen.")
+    if type(test_interval_seconds) is not int or test_interval_seconds <= 0:
+        raise ConfigError("game.test_interval_seconds doit être un entier supérieur à zéro.")
+    return GameConfig(GameRules(player_count, list(mandatory), unique, test_mode, test_interval_seconds), roles, timers, scoring)
 
 
 def load_config(path: str | Path) -> GameConfig:

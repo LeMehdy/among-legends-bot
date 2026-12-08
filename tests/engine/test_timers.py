@@ -4,7 +4,31 @@ import copy
 import pytest
 from game.engine import Game, GameError, load_config, parse_config, ConfigError
 
-CONFIG = load_config(Path(__file__).parents[2] / "config" / "roles.yaml")
+from dataclasses import replace
+
+_RAW_CONFIG = load_config(Path(__file__).parents[2] / "config" / "roles.yaml")
+# Ces tests vérifient les minuteurs "réels" : on force le mode test à off, quelle que soit la valeur du YAML.
+CONFIG = replace(_RAW_CONFIG, rules=replace(_RAW_CONFIG.rules, test_mode=False))
+TEST_CONFIG = replace(_RAW_CONFIG, rules=replace(_RAW_CONFIG.rules, test_mode=True, test_interval_seconds=30))
+
+
+def test_test_mode_fires_droid_and_double_face_every_30_seconds():
+    g = Game(TEST_CONFIG, 1)
+    for uid in range(1, 6):
+        g.join(uid, f"J{uid}")
+    g.assign_roles(random.Random(2))
+    for p in g.players:
+        p.role_id, p.target_id = "serpentin", None
+    g.player(1).role_id = "droide"
+    g.player(2).role_id = "double_face"
+    g.start_match(100.0, random.Random(1))
+    g.due_events(100)  # bascule initiale du double-face à t=0
+    for step in range(1, 5):
+        events = g.due_events(100 + 30 * step)
+        assert any(getattr(e, "order", None) for e in events), f"pas d'ordre du droïde à {30 * step} s"
+        assert any(getattr(e, "allegiance", None) for e in events), f"pas de bascule à {30 * step} s"
+    assert g.due_events(100 + 30 * 4 + 29) == []
+
 
 def game_with(seed=44, **roles):
     g=Game(CONFIG,1)
