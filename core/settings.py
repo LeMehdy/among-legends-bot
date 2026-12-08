@@ -1,0 +1,28 @@
+"""Lecture de la configuration depuis l'environnement (.env)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Mapping
+
+
+class SettingsError(ValueError):
+    """Configuration manquante ou invalide."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    token: str
+    guild_id: int | None
+
+
+def load_settings(env: Mapping[str, str] | None = None) -> Settings:
+    env = os.environ if env is None else env
+    token = env.get("DISCORD_TOKEN", "").strip()
+    if not token:
+        raise SettingsError("DISCORD_TOKEN manquant dans le .env")
+    raw_guild = env.get("GUILD_ID", "").strip()
+    if raw_guild and not raw_guild.isdigit():
+        raise SettingsError(f"GUILD_ID invalide : {raw_guild!r}")
+    return Settings(token=token, guild_id=int(raw_guild) if raw_guild else None)
