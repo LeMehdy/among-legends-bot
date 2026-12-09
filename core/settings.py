@@ -17,6 +17,8 @@ class Settings:
     guild_id: int | None
     db_path: str = "data/among_legends.db"
     spectator_channel_id: int | None = None
+    ffmpeg_path: str = "ffmpeg"
+    music_idle_minutes: int = 5
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -31,4 +33,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     raw_spectator = env.get("SPECTATOR_CHANNEL_ID", "").strip()
     if raw_spectator and not raw_spectator.isdigit():
         raise SettingsError(f"SPECTATOR_CHANNEL_ID invalide : {raw_spectator!r}")
-    return Settings(token=token, guild_id=int(raw_guild) if raw_guild else None, db_path=db_path, spectator_channel_id=int(raw_spectator) if raw_spectator else None)
+    raw_idle = env.get("MUSIC_IDLE_MINUTES", "5").strip()
+    if not raw_idle.isdigit() or int(raw_idle) < 1:
+        raise SettingsError("MUSIC_IDLE_MINUTES doit être un entier supérieur à 0")
+    ffmpeg_path = env.get("FFMPEG_PATH", "ffmpeg").strip() or "ffmpeg"
+    return Settings(token=token, guild_id=int(raw_guild) if raw_guild else None, db_path=db_path, spectator_channel_id=int(raw_spectator) if raw_spectator else None, ffmpeg_path=ffmpeg_path, music_idle_minutes=int(raw_idle))

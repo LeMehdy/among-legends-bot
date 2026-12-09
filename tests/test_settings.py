@@ -43,3 +43,12 @@ async def test_extensions_import():
 
     for ext in EXTENSIONS:
         assert hasattr(importlib.import_module(ext), "setup")
+
+
+def test_music_settings_defaults_and_validation():
+    settings = load_settings({"DISCORD_TOKEN": "abc"})
+    assert settings.ffmpeg_path == "ffmpeg" and settings.music_idle_minutes == 5
+    settings = load_settings({"DISCORD_TOKEN": "abc", "FFMPEG_PATH": "C:/ffmpeg.exe", "MUSIC_IDLE_MINUTES": "7"})
+    assert settings.ffmpeg_path == "C:/ffmpeg.exe" and settings.music_idle_minutes == 7
+    for value in ("0", "-1", "abc"):
+        with pytest.raises(SettingsError): load_settings({"DISCORD_TOKEN": "abc", "MUSIC_IDLE_MINUTES": value})

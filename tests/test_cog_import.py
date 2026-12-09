@@ -26,3 +26,10 @@ def test_to_embed_converts_spec_without_asyncio_loop():
     assert embed.fields[0].name == "Champ"
     assert embed.fields[0].value == "Valeur"
     assert embed.footer.text == "Pied"
+
+
+def test_music_cog_imports_and_registers_commands():
+    from music.cog import MusicCog, setup, to_embed
+    assert callable(setup) and callable(to_embed)
+    names = {command.name for command in MusicCog.__cog_app_commands__}
+    assert {"play", "pause", "reprendre", "skip", "stop", "file", "enlever", "melanger", "boucle", "volume", "enlecture"} <= names
