@@ -5,6 +5,8 @@ description = "Bot Discord maître du jeu pour Among Legends, avec module musiqu
 requires-python = ">=3.12"
 dependencies = [
     "discord.py[voice]>=2.7",
+    # davey 0.2 exige prepare/execute_transition, que discord.py 2.7.1 n'appelle pas : la session DAVE n'est jamais prête et le son est jeté.
+    "davey>=0.1.7,<0.2",
     "yt-dlp[default]",
     "python-dotenv>=1.0",
     "PyYAML>=6.0",

@@ -32,13 +32,23 @@ async def resolve_stream(track):
     try:
         info=await asyncio.to_thread(_extract, track.webpage_url)
         if not info.get("url"): raise MusicSourceError("Flux audio indisponible pour cette piste.")
-        return info["url"]
+        # YouTube refuse (403) que ffmpeg lise l'URL directe : c'est yt-dlp qui télécharge, voir create_audio_source.
+        return track.webpage_url
     except MusicSourceError: raise
     except Exception as exc: raise MusicSourceError("Impossible de récupérer le flux audio de cette piste.") from exc
 
-def create_audio_source(stream_url, settings, volume=0.5):
-    import discord
-    audio=discord.FFmpegPCMAudio(stream_url, executable=settings.ffmpeg_path, before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5", options="-vn")
+def create_audio_source(page_url, settings, volume=0.5):
+    """yt-dlp télécharge vers stdout, ffmpeg lit ce pipe."""
+    import subprocess, sys, discord
+    downloader=subprocess.Popen([sys.executable,"-m","yt_dlp","-q","--no-warnings","--no-part","-f","bestaudio/best","--js-runtimes","node","--js-runtimes","deno","-o","-",page_url], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    class _PipedAudio(discord.FFmpegPCMAudio):
+        def cleanup(self):
+            try: super().cleanup()
+            finally:
+                if downloader.poll() is None: downloader.kill()
+
+    audio=_PipedAudio(downloader.stdout, pipe=True, executable=settings.ffmpeg_path, options="-vn")
     return discord.PCMVolumeTransformer(audio, volume=volume)
 
 async def resolve_playlist(query, requester_id, requester_name, limit=25):
