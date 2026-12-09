@@ -30,6 +30,34 @@ def test_to_embed_converts_spec_without_asyncio_loop():
     assert embed.footer.text == "Pied"
 
 
+def test_panel_is_a_channel_message_not_the_expiring_interaction_message():
+    """Le jeton d'interaction expire après 15 min : le panneau doit s'éditer via le salon."""
+    import asyncio
+    from game.cog import GameCog
+    from game.engine import Game
+
+    class Interaction:
+        class response:
+            @staticmethod
+            async def send_message(**kwargs): pass
+
+        async def original_response(self):
+            return type("InteractionMessage", (), {"id": 42})()
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            return ("channel_message", message_id)
+
+    class Bot:
+        settings = None
+
+    cog = GameCog(Bot())
+    cog.game = Game(cog.config, 1)
+    cog.channel = Channel()
+    asyncio.run(cog.create_panel(Interaction()))
+    assert cog.panel_message == ("channel_message", 42)
+
+
 def test_music_cog_imports_and_registers_commands():
     from music.cog import MusicCog, setup, to_embed
     assert callable(setup) and callable(to_embed)

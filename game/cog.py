@@ -120,7 +120,10 @@ class GameCog(commands.Cog):
         self.panel_view = PanelView(self)
         self.panel_view.configure(self.game.phase, len(self.game.players) == self.config.rules.player_count, False)
         await interaction.response.send_message(embed=to_embed(panel_spec(self.game, self.texts)), view=self.panel_view)
-        self.panel_message = await interaction.original_response()
+        # Le message d'interaction s'édite avec un jeton valable 15 min : passé ce délai
+        # (lobby long, partie LoL), le panneau ne changeait plus. On l'édite via le salon.
+        sent = await interaction.original_response()
+        self.panel_message = self.channel.get_partial_message(sent.id)
         await self.refresh_spectator()
 
     @app_commands.command(name="partie", description="Ouvre un lobby Among Legends")
