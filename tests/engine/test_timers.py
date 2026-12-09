@@ -73,8 +73,8 @@ def test_droid_schedule_intervals_and_seed_determinism():
     for seed in range(50):
         g=game_with(seed,**{"1":"droide"})
         times=g._droid_times
-        assert 2*60 <= times[0] <= 5*60
-        assert all(2*60 <= b-a <= 6*60 for a,b in zip(times,times[1:]))
+        assert 3*60 <= times[0] <= 8*60
+        assert all(3*60 <= b-a <= 8*60 for a,b in zip(times,times[1:]))
         schedules.append(times)
     assert schedules==[game_with(seed,**{"1":"droide"})._droid_times for seed in range(50)]
 
@@ -95,7 +95,7 @@ def test_double_face_catchup_state_messages_and_random_start():
 
 def test_new_timer_validation_errors_are_config_errors():
     raw=yaml_data()
-    raw["timers"]["droide"]["every_min_minutes"]=7
+    raw["timers"]["droide"]["every_min_minutes"]=9
     with pytest.raises(ConfigError,match="every_min_minutes"): parse_config(raw)
     raw=yaml_data(); raw["timers"]["double_face"]["switch_min_minutes"]=11
     with pytest.raises(ConfigError,match="switch_min_minutes"): parse_config(raw)

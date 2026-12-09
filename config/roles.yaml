@@ -75,31 +75,46 @@ timers:
       - Imposteur pour l'instant. Reste subtil, pas suspect.
       - Ton camp change, tu es imposteur. Personne ne doit remarquer la différence.
   droide:
-    first_order_min_minute: 2
-    first_order_max_minute: 5
-    every_min_minutes: 2
-    every_max_minutes: 6
+    first_order_min_minute: 3
+    first_order_max_minute: 8
+    every_min_minutes: 3
+    every_max_minutes: 8
     orders:
-    - Pendant les 2 prochaines minutes, n'utilise pas ton Flash.
-    - Pendant 1 minute, n'utilise pas ton ultime.
-    - Ne retourne pas à la base avant ton prochain kill ou ta prochaine mort.
-    - Rappelle-toi (recall) dans les 30 prochaines secondes, sauf si tu es en plein combat.
-    - Achète une Balise de contrôle (pink ward) à ton prochain retour à la base.
-    - Pose une ward dans la jungle adverse.
-    - Pose une ward dans la rivière, côté bot.
-    - Ping 3 fois le prochain objectif (drake, Héraut ou Baron).
-    - Va aider une autre lane dans les 2 prochaines minutes.
-    - Va prendre (ou disputer) le Carapateur le plus proche.
-    - Vole un camp de la jungle adverse.
-    - Récupère au moins 10 sbires dans les 2 prochaines minutes.
-    - Ne donne pas le coup final à un sbire pendant 30 secondes.
-    - "Ne prends aucun kill pendant les 2 prochaines minutes : laisse-le à un allié."
-    - Pendant 2 minutes, reste collé au coéquipier le plus proche de toi.
-    - Propose un plan à ton équipe en vocal et suis-le pendant 1 minute.
-    - Félicite un adversaire dans le chat /all (sans ironie).
-    - Fais une emote ou un /danse à ton prochain retour à la base.
-    - Fais le tour de ta tourelle la plus proche avant de repartir.
-    - Utilise ton deuxième sort d'invocateur (pas le Flash) dans la prochaine minute.
+    # Simples
+    - Utilise tes deux sorts d'invocateur dès qu'ils sont disponibles, même s'il ne se passe rien.
+    - Va roam tout de suite. Quitte ta lane et va aider une autre lane.
+    - Pose une ward dans la jungle adverse dans les 2 prochaines minutes.
+    - Achète une Balise de contrôle à ton prochain back et pose-la dans la rivière.
+    - Va prendre le Carapateur le plus proche, maintenant.
+    - Engage le prochain combat toi-même. Pas d'hésitation.
+    - Prends un kill ou un assist dans les 3 prochaines minutes.
+    - Ping 3 fois le prochain objectif (drake, Héraut, Grubs ou Baron) et convaincs ton équipe d'y aller.
+    - Tue un camp de ta propre jungle, même si tu n'es pas jungler.
+    - N'utilise pas ton ultime pendant les 3 prochaines minutes.
+    # Un peu osés
+    - Back MAINTENANT. Même si tu es en plein combat.
+    - Va voler le buff rouge adverse. Au moins essaie.
+    - Va voler le buff bleu adverse. Au moins essaie.
+    - Lance ton ultime dans le prochain combat, sur la toute première cible que tu vois.
+    - Laisse passer la prochaine vague de sbires sans tuer un seul sbire.
+    - Va dans une autre lane et prends-lui 5 sbires. Le vol de farm fait partie du métier.
+    - Ton prochain retour à la base se fait à pied. Pas de recall.
+    - À ton prochain back, ne dépense pas un seul PO.
+    - Suis le coéquipier le plus proche pendant 2 minutes, comme son ombre.
+    - Ne participe pas au prochain combat. Trouve une excuse en vocal.
+    # Ridicules
+    - Vends tes bottes à ton prochain back. Tu as le droit de les racheter 1 minute plus tard.
+    - Achète un objet complètement inutile pour ton champion à ton prochain back.
+    - Flashe dans un mur pour rien, dans la prochaine minute.
+    - Fais un /danse au milieu de ta lane, devant ton adversaire.
+    - Écris « gg » dans le chat /all, maintenant, quel que soit le score.
+    - Félicite sincèrement un adversaire dans le chat /all.
+    - Mets ton emote de maîtrise après ton prochain kill ou assist.
+    - Va dans un buisson et n'en bouge plus pendant 30 secondes, quoi qu'il arrive.
+    - Pose une ward dans ta propre base. Juste au cas où.
+    - Dis « faites-moi confiance » en vocal avant ton prochain engage.
+    - Ping « en danger » 3 fois sur toi-même, sans explication.
+    - Annonce en vocal que tu vas faire le Baron, puis va faire autre chose.
   voleur:
     window_start_minute: 0
     window_end_minute: 15
