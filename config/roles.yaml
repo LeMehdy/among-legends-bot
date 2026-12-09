@@ -5,7 +5,7 @@ game:
   unique_roles: true
   # Mode test : ordres du Droïde et bascules du Double-face toutes les test_interval_seconds.
   # Remets false pour les vraies parties.
-  test_mode: true
+  test_mode: false
   test_interval_seconds: 30
 
 roles:
