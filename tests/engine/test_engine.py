@@ -22,6 +22,14 @@ def config_data():
             "alpha": {"name": "A", "objective": "A", "target": "none", "enabled": True, "mj_intro": "A"},
             "beta": {"name": "B", "objective": "B", "target": "other_player", "enabled": True, "mj_intro": "B"},
         },
+        "side_quests": {"puppet": {"chance": 0, "max_orders": 5, "max_length": 200, "suggestions": ["o"]}},
+        "scoring": {
+            "side_quest": {"guess_puppet": 1, "puppet_finds_puppeteer": 2, "puppeteer_hidden": 2, "puppeteer_min_orders": 2},
+            "objective_points": {"default": 3}, "correct_guess": {"default": 1}, "found_penalty": -1,
+            "undetected_bonus": {"roles": ["alpha"], "points": 2}, "loss_penalty": {}, "auto_objectives": {},
+            "escroc_votes": {"min_votes": 2, "base": 3, "per_extra": 1},
+            "messages": {"objective_success": "ok", "objective_failed": "non", "correct_guess": "juste", "found_penalty": "trouvé", "escroc_votes": "votes", "undetected_bonus": "caché", "loss_penalty": "perdu", "side_guess_puppet": "x", "side_puppet_found": "y", "side_puppeteer_hidden": "z"},
+        },
     }
 
 
@@ -51,6 +59,28 @@ def test_config_validation_errors(mutate):
     mutate(data)
     with pytest.raises(ConfigError, match="."):
         parse_config(data)
+
+
+def test_scoring_defaults_and_validation():
+    data = config_data()
+    scoring = data["scoring"]
+    assert parse_config(data).scoring.objective_points["default"] == 3
+    invalid = [
+        lambda s: s["objective_points"].pop("default"),
+        lambda s: s["objective_points"].update(default=0),
+        lambda s: s["objective_points"].update(unknown=4),
+        lambda s: s["correct_guess"].update(default=-1),
+        lambda s: s.update(found_penalty=1),
+        lambda s: s["escroc_votes"].update(min_votes=0),
+        lambda s: s["escroc_votes"].update(base=0),
+        lambda s: s["escroc_votes"].update(per_extra=-1),
+    ]
+    for mutate in invalid:
+        import copy
+        broken = copy.deepcopy(data)
+        mutate(broken["scoring"])
+        with pytest.raises(ConfigError, match="scoring"):
+            parse_config(broken)
 
 
 def make_game(config):
@@ -133,7 +163,7 @@ def test_transitions_and_invalid_transitions(config):
     for voter in range(1, 6):
         game.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter}, side_guess=0)
     for player in game.players:
-        if player.role_id != "escroc":
+        if player.role_id not in game.config.scoring.auto_objectives:
             game.declare_objective(player.user_id, True)
     game.set_match_result(True)
     game.show_results()

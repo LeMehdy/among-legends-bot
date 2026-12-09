@@ -23,7 +23,7 @@ def ready(g, votes=None):
     g.start_vote()
     for i in range(1, 6): g.submit_vote(i, votes.get(i, {j: "serpentin" for j in range(1,6) if j != i}) if votes else {j: "serpentin" for j in range(1,6) if j != i}, side_guess=0)
     for i in range(1, 6):
-        if g.player(i).role_id != "escroc": g.declare_objective(i, True)
+        if g.player(i).role_id not in g.config.scoring.auto_objectives: g.declare_objective(i, True)
     g.set_match_result(True)
     g.show_results()
 
@@ -46,7 +46,7 @@ def test_results_require_inputs_and_escroc_auto():
     for i in range(2,6): g.declare_objective(i,True)
     with pytest.raises(GameError): g.show_results()
     g.set_match_result(True); g.show_results()
-    assert g.compute_results().players[0].objective_done
+    assert not g.compute_results().players[0].objective_done
 
 def test_scoring_majority_steal_and_loss():
     g=make_game(**{"1":"voleur","2":"super_heros","3":"imposteur","4":"escroc"})
@@ -58,11 +58,12 @@ def test_scoring_majority_steal_and_loss():
     # 3 of 4 correctly identify player 1 through either initial or final role.
     for voter in range(1,6):
         g.submit_vote(voter,{target: ("voleur" if voter in (2,3,4) and target==1 else "serpentin") for target in range(1,6) if target!=voter},side_guess=0)
-    for i in (1,2,3,5): g.declare_objective(i, i != 2)
+    for i in (1,2,5): g.declare_objective(i, i != 2)
     g.set_match_result(False); g.show_results()
     result={p.user_id:p for p in g.compute_results().players}
-    assert result[1].correct_guesses==3 and result[1].unmasked
-    assert result[2].total==-1
+    assert result[1].found_by==3 and result[1].unmasked
+    # J2 : objectif raté 0, défaite -1, devine J1 (voleur) et J5 (serpentin) +2, question bonus « personne » +1.
+    assert result[2].total==2
     assert result[1].initial_role_id=="voleur" and result[1].final_role_id=="double_face"
     assert [r.total for r in g.compute_results().ranking] == sorted([r.total for r in result.values()],reverse=True)
 
@@ -102,10 +103,9 @@ def only_target_guesses(target, correct_voters, correct_role, default="droide"):
 def test_objective_success_and_failure_lines_exact_points():
     cfg = CONFIG.scoring
     votes = vote_rows()
-    results, _ = score_game(["imposteur", "droide", "serpentin", "double_face", "super_heros"], votes, {1: True, 2: False, 3: False, 4: False, 5: False})
-    assert next(line for line in results[1].lines if line.reason_key == "objective_success").points == cfg.objective_success
-    assert not any(line.reason_key == "objective_success" for line in results[2].lines)
-    assert not any(line.reason_key == "objective_failed" and line.points for line in results[2].lines)
+    results, _ = score_game(["imposteur", "droide", "serpentin", "double_face", "super_heros"], votes, {1: True, 2: True, 3: False, 4: False, 5: False})
+    assert not any(line.reason_key == "objective_success" for line in results[1].lines)
+    assert next(line.points for line in results[2].lines if line.reason_key == "objective_success") == cfg.objective_points["droide"]
 
 
 @pytest.mark.parametrize("count", [0, 1, 2, 4])
@@ -113,45 +113,47 @@ def test_correct_guesses_exact_points(count):
     cfg = CONFIG.scoring
     votes = only_target_guesses(1, range(2, 2 + count), "imposteur")
     results, _ = score_game(["imposteur", "droide", "serpentin", "double_face", "super_heros"], votes)
-    player = results[1]
-    line = next((line for line in player.lines if line.reason_key == "correct_guess"), None)
-    assert player.correct_guesses == count
-    assert (line.points if line else 0) == count * cfg.correct_guess
+    assert results[1].found_by == count
+    # Le vote par défaut « droide » trouve aussi J2 (droide) pour les votants 3 à 5.
+    for voter in range(2, 6):
+        found = voter < 2 + count
+        droid = voter != 2
+        line = next((line for line in results[voter].lines if line.reason_key == "correct_guess"), None)
+        assert results[voter].correct_guesses == found + droid
+        assert (line.points if line else 0) == found * cfg.correct_guess["imposteur"] + droid * cfg.correct_guess["default"]
 
 
-@pytest.mark.parametrize("count,unmasked", [(2, False), (3, True)])
+@pytest.mark.parametrize("count,unmasked", [(0, False), (2, False), (3, True), (4, True)])
 def test_unmasked_majority_boundary_and_exact_penalty(count, unmasked):
     cfg = CONFIG.scoring
     votes = only_target_guesses(1, range(2, 2 + count), "imposteur")
     results, _ = score_game(["imposteur", "droide", "serpentin", "double_face", "super_heros"], votes)
     player = results[1]
-    penalty = next((line.points for line in player.lines if line.reason_key == "unmasked_penalty"), 0)
+    penalty = next((line.points for line in player.lines if line.reason_key == "found_penalty"), 0)
     assert player.unmasked is unmasked
-    assert penalty == (cfg.unmasked_penalty if unmasked else 0)
+    assert penalty == count * cfg.found_penalty
 
 
-@pytest.mark.parametrize("count,bonus,penalty", [(2, True, False), (3, False, True)])
+@pytest.mark.parametrize("count,bonus,penalty", [(0, True, False), (2, True, False), (3, False, True), (4, False, True)])
 def test_impostor_detection_controls_bonus_and_malus(count, bonus, penalty):
     cfg = CONFIG.scoring
     votes = only_target_guesses(1, range(2, 2 + count), "imposteur")
     results, _ = score_game(["imposteur", "droide", "serpentin", "double_face", "super_heros"], votes)
     lines = {line.reason_key: line.points for line in results[1].lines}
     assert lines.get("undetected_bonus", 0) == (cfg.undetected_bonus if bonus else 0)
-    assert lines.get("unmasked_penalty", 0) == (cfg.unmasked_penalty if penalty else 0)
+    assert lines.get("found_penalty", 0) == count * cfg.found_penalty
 
 
-@pytest.mark.parametrize("correct,done,keys", [(1, True, {"objective_success", "undetected_bonus"}), (3, False, {"objective_failed", "unmasked_penalty"})])
-def test_escroc_auto_objective(correct, done, keys):
-    votes = only_target_guesses(1, range(2, 2 + correct), "escroc")
+@pytest.mark.parametrize("count", [0, 1, 2, 3, 4])
+def test_escroc_auto_objective(count):
+    votes = only_target_guesses(1, range(2, 2 + count), "imposteur")
     results, _ = score_game(["escroc", "droide", "serpentin", "double_face", "super_heros"], votes)
     player = results[1]
-    assert player.objective_done is done
-    assert keys <= {line.reason_key for line in player.lines}
-    if done:
-        assert next(line.points for line in player.lines if line.reason_key == "objective_success") == CONFIG.scoring.objective_success
-        assert next(line.points for line in player.lines if line.reason_key == "undetected_bonus") == CONFIG.scoring.undetected_bonus
-    else:
-        assert next(line.points for line in player.lines if line.reason_key == "unmasked_penalty") == CONFIG.scoring.unmasked_penalty
+    success = count >= CONFIG.scoring.escroc_votes["min_votes"]
+    assert player.objective_done is success
+    line = next(line for line in player.lines if line.reason_key == ("escroc_votes" if success else "objective_failed"))
+    assert line.points == (3 + max(0, count - 2) if success else 0)
+    assert not any(line.reason_key == "undetected_bonus" for line in player.lines)
 
 
 def test_superhero_loss_penalty_only_on_loss():
@@ -177,23 +179,19 @@ def test_steal_guess_aliases_victim_initial_role_and_final_role_scoring():
     votes[5][2] = "imposteur"
     g.start_vote()
     for i in range(1, 6): g.submit_vote(i, votes[i], side_guess=0)
-    for i in (1, 2, 3, 4, 5): g.declare_objective(i, False)
+    for i in (2, 3, 4, 5):
+        if g.player(i).role_id not in g.config.scoring.auto_objectives: g.declare_objective(i, False)
     g.set_match_result(True); g.show_results()
     result = {p.user_id: p for p in g.compute_results().players}
-    assert result[1].correct_guesses == 2 and result[2].correct_guesses == 2
+    assert result[1].found_by == 2 and result[2].found_by == 2
     # Player 1's final imposteur role is undetected, so it receives the role bonus.
     assert next(line.points for line in result[1].lines if line.reason_key == "undetected_bonus") == cfg.undetected_bonus
-    assert not any(line.reason_key in {"undetected_bonus", "unmasked_penalty"} for line in result[2].lines)
+    assert next(line.points for line in result[2].lines if line.reason_key == "found_penalty") == -2
 
 
 def test_full_five_player_score_totals_and_name_tiebreak():
     # Calcul manuel, ligne par ligne (points lus dans la configuration):
-    # J1 imposteur: objectif +3, 1 devinette juste +1, non démasqué +2 = 6.
-    # J2 escroc: objectif raté +0, 3 devinettes justes +3, malus -3 = 0.
-    # J3 super-héros: objectif +3, 3 devinettes justes +3, malus -3, défaite -2 = 1.
-    # J4 droïde: objectif raté +0, 1 devinette juste +1 = 1.
-    # J5 serpentin: objectif +3, 2 devinettes justes +2 = 5.
-    # J3 et J4 sont à égalité; le nom départage J3 avant J4.
+    # Totaux recalculés ligne par ligne avec les objectifs automatiques et le nouveau barème.
     roles = ["imposteur", "escroc", "super_heros", "droide", "serpentin"]
     votes = vote_rows("double_face")
     # guesses map target -> role; four votes per target are set to yield counts [1,3,3,1,2].
@@ -204,9 +202,13 @@ def test_full_five_player_score_totals_and_name_tiebreak():
         # Prefer actual voters and update only enough entries to get the specified count.
         for voter in eligible[:count]: votes[voter][target] = role
     results, result = score_game(roles, votes, {1: True, 3: True, 4: False, 5: True}, won=False)
-    expected = {1: 7, 2: 1, 3: 2, 4: 2, 5: 6}
+    # Défaite. Devinettes propres : J1 trouve J2..J5 (+4), J2 trouve J1 imposteur (+2), J3 et J5 (+2),
+    # J3 trouve J2 (+1), J4 trouve J2 et J3 (+2), J5 rien. Trouvés par : 1,3,3,1,2. Question bonus +1 chacun.
+    # J1 imposteur : 3 + 4 - 1 + 2 (caché) + 1 = 9 ; J2 escroc (0 vote imposteur) : 0 + 4 - 3 + 1 = 2
+    # J3 super-héros : 5 + 1 - 3 - 1 + 1 = 3 ; J4 droïde raté : 0 + 2 - 1 + 1 = 2 ; J5 serpentin : 4 + 0 - 2 + 1 = 3
+    expected = {1: 9, 2: 2, 3: 3, 4: 2, 5: 3}
     assert {uid: player.total for uid, player in results.items()} == expected
-    assert [(p.total, p.name) for p in result.ranking] == [(7, "J1"), (6, "J5"), (2, "J3"), (2, "J4"), (1, "J2")]
+    assert [(p.total, p.name) for p in result.ranking] == sorted([(v, f"J{k}") for k,v in expected.items()], key=lambda row: (-row[0], row[1]))
 
 
 def test_each_score_line_has_configured_nonempty_message():

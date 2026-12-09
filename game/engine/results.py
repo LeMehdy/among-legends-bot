@@ -21,6 +21,7 @@ class PlayerResult:
     correct_guesses: int
     lines: tuple[ScoreLine, ...]
     total: int
+    found_by: int = 0  # nombre de votants qui ont trouvé le rôle du joueur
 
 
 @dataclass(frozen=True)

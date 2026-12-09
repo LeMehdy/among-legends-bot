@@ -41,13 +41,14 @@ class GameConfig:
 
 @dataclass(frozen=True)
 class ScoringConfig:
-    objective_success: int
-    correct_guess: int
-    unmasked_penalty: int
+    objective_points: dict[str, int]
+    correct_guess: dict[str, int]
+    found_penalty: int
     undetected_roles: tuple[str, ...]
     undetected_bonus: int
     loss_penalties: dict[str, int]
     auto_objectives: dict[str, str]
+    escroc_votes: dict[str, int]
     messages: dict[str, str]
     side_quest: "SideQuestScoring"
 
@@ -215,11 +216,20 @@ def parse_config(data: dict) -> GameConfig:
         VoleurTimer(start_min, end_min, name, objective, dict(vol_messages)),
     )
     raw_scoring = _mapping(_required(root, "scoring", "configuration"), "scoring")
-    objective_success = _required(raw_scoring, "objective_success", "scoring")
-    correct_guess = _required(raw_scoring, "correct_guess", "scoring")
-    unmasked_penalty = _required(raw_scoring, "unmasked_penalty", "scoring")
-    if any(type(x) is not int for x in (objective_success, correct_guess, unmasked_penalty)) or objective_success < 0 or correct_guess < 0 or unmasked_penalty > 0:
-        raise ConfigError("scoring objective_success/correct_guess doivent être positifs et unmasked_penalty négatif ou nul.")
+    def role_points(key: str) -> dict[str, int]:
+        values = _mapping(_required(raw_scoring, key, "scoring"), f"scoring.{key}")
+        if "default" not in values:
+            raise ConfigError(f"scoring.{key}.default est obligatoire.")
+        if any(r != "default" and (r not in roles or not roles[r].enabled) for r in values):
+            raise ConfigError(f"scoring.{key} contient un rôle inconnu ou désactivé.")
+        if any(type(v) is not int or v <= 0 for v in values.values()):
+            raise ConfigError(f"scoring.{key} doit contenir des points entiers supérieurs à zéro.")
+        return dict(values)
+    objective_points = role_points("objective_points")
+    correct_guess = role_points("correct_guess")
+    found_penalty = _required(raw_scoring, "found_penalty", "scoring")
+    if type(found_penalty) is not int or found_penalty > 0:
+        raise ConfigError("scoring.found_penalty doit être un entier négatif ou nul.")
     bonus = _mapping(_required(raw_scoring, "undetected_bonus", "scoring"), "scoring.undetected_bonus")
     bonus_points = _required(bonus, "points", "scoring.undetected_bonus")
     bonus_roles = _required(bonus, "roles", "scoring.undetected_bonus")
@@ -230,10 +240,15 @@ def parse_config(data: dict) -> GameConfig:
     if any(r not in roles or not roles[r].enabled or type(v) is not int or v > 0 for r, v in loss.items()):
         raise ConfigError("scoring.loss_penalty contient un rôle invalide ou une pénalité positive.")
     auto = _mapping(_required(raw_scoring, "auto_objectives", "scoring"), "scoring.auto_objectives")
-    if any(r not in roles or not roles[r].enabled or condition != "majority_wrong" for r, condition in auto.items()):
+    if any(r not in roles or not roles[r].enabled or condition not in ("team_lost", "imposteur_votes") for r, condition in auto.items()):
         raise ConfigError("scoring.auto_objectives contient un rôle ou une condition invalide.")
+    escroc_votes = _mapping(_required(raw_scoring, "escroc_votes", "scoring"), "scoring.escroc_votes")
+    min_votes = positive_int(escroc_votes, "min_votes", "scoring.escroc_votes")
+    base = positive_int(escroc_votes, "base", "scoring.escroc_votes")
+    per_extra = nonnegative_int(escroc_votes, "per_extra", "scoring.escroc_votes")
+    escroc_votes = {"min_votes": min_votes, "base": base, "per_extra": per_extra}
     messages_raw = _mapping(_required(raw_scoring, "messages", "scoring"), "scoring.messages")
-    message_keys = ("objective_success", "correct_guess", "unmasked_penalty", "undetected_bonus", "loss_penalty", "objective_failed")
+    message_keys = ("objective_success", "objective_failed", "correct_guess", "found_penalty", "escroc_votes", "undetected_bonus", "loss_penalty")
     if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in message_keys):
         raise ConfigError("scoring.messages doit fournir un texte non vide pour chaque ligne.")
     sqs = _mapping(_required(raw_scoring, "side_quest", "scoring"), "scoring.side_quest")
@@ -243,7 +258,7 @@ def parse_config(data: dict) -> GameConfig:
     side_message_keys = ("side_guess_puppet", "side_puppet_found", "side_puppeteer_hidden")
     if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in side_message_keys):
         raise ConfigError("scoring.messages doit fournir les messages de quête bonus.")
-    scoring = ScoringConfig(objective_success, correct_guess, unmasked_penalty, tuple(bonus_roles), bonus_points, loss, dict(auto), {k: messages_raw[k] for k in (*message_keys, *side_message_keys)}, side_score)
+    scoring = ScoringConfig(objective_points, correct_guess, found_penalty, tuple(bonus_roles), bonus_points, loss, dict(auto), escroc_votes, {k: messages_raw[k] for k in (*message_keys, *side_message_keys)}, side_score)
     test_mode = game.get("test_mode", False)
     test_interval_seconds = game.get("test_interval_seconds", 30)
     if type(test_mode) is not bool:

@@ -163,10 +163,15 @@ class Game:
         self._won = won
 
     def _auto_done(self, player: Player) -> bool:
-        if self.config.scoring.auto_objectives.get(player.role_id) == "majority_wrong":
-            guesses = [self._votes[v].get(player.user_id) for v in self._votes if v != player.user_id]
-            return sum(g not in (player.initial_role_id, player.role_id) for g in guesses) > (len(self.players) - 1) / 2
+        condition = self.config.scoring.auto_objectives.get(player.role_id)
+        if condition == "team_lost":
+            return self._won is False
+        if condition == "imposteur_votes":
+            return self._imposteur_votes(player) >= self.config.scoring.escroc_votes["min_votes"]
         return False
+
+    def _imposteur_votes(self, player: Player) -> int:
+        return sum(self._votes[v].get(player.user_id) == "imposteur" for v in self._votes if v != player.user_id)
 
     def declare_objective(self, user_id: int, done: bool) -> None:
         if self.phase not in (Phase.DEBATE, Phase.VOTE) or type(done) is not bool:
@@ -223,16 +228,29 @@ class Game:
             raise GameError("Les résultats sont disponibles après leur affichage.")
         cfg, rows = self.config.scoring, []
         for p in self.players:
-            correct = sum(self._votes[v].get(p.user_id) in (p.initial_role_id, p.role_id) for v in self._votes if v != p.user_id)
-            unmasked = correct > (len(self.players) - 1) / 2
+            # Nombre de votants qui ont trouvé le rôle de p (pénalité, démasqué).
+            found_by = sum(self._votes[v].get(p.user_id) in (p.initial_role_id, p.role_id) for v in self._votes if v != p.user_id)
+            unmasked = found_by > (len(self.players) - 1) / 2
+            # Rôles que p a bien devinés chez les autres (points de devinette).
+            mine = self._votes.get(p.user_id, {})
+            guessed_right = [mine[o.user_id] for o in self.players if o.user_id != p.user_id and mine.get(o.user_id) in (o.initial_role_id, o.role_id)]
+            correct = len(guessed_right)
             done = self._auto_done(p) if p.role_id in cfg.auto_objectives else self._objectives[p.user_id]
             lines = []
             def add(key, points):
                 lines.append(ScoreLine(key, cfg.messages[key], points))
-            add("objective_success" if done else "objective_failed", cfg.objective_success if done else 0)
-            if correct: add("correct_guess", correct * cfg.correct_guess)
-            if unmasked: add("unmasked_penalty", cfg.unmasked_penalty)
-            elif p.role_id in cfg.undetected_roles: add("undetected_bonus", cfg.undetected_bonus)
+            if cfg.auto_objectives.get(p.role_id) == "imposteur_votes":
+                if done:
+                    ev = cfg.escroc_votes
+                    add("escroc_votes", ev["base"] + (self._imposteur_votes(p) - ev["min_votes"]) * ev["per_extra"])
+                else:
+                    add("objective_failed", 0)
+            else:
+                add("objective_success" if done else "objective_failed", cfg.objective_points.get(p.role_id, cfg.objective_points["default"]) if done else 0)
+            if guessed_right:
+                add("correct_guess", sum(cfg.correct_guess.get(role, cfg.correct_guess["default"]) for role in guessed_right))
+            if found_by: add("found_penalty", found_by * cfg.found_penalty)
+            if not unmasked and p.role_id in cfg.undetected_roles: add("undetected_bonus", cfg.undetected_bonus)
             if not self._won and p.role_id in cfg.loss_penalties: add("loss_penalty", cfg.loss_penalties[p.role_id])
             if self.side_question(p.user_id) == "who_is_puppet" and self._side_guesses.get(p.user_id) == (self._puppet_id if self.side_quest_active else 0):
                 add("side_guess_puppet", cfg.side_quest.guess_puppet)
@@ -240,7 +258,7 @@ class Game:
                 add("side_puppet_found", cfg.side_quest.puppet_finds_puppeteer)
             if p.user_id == self._puppeteer_id and (self._side_guesses.get(self._puppet_id) != self._puppeteer_id) and self.orders_sent(p.user_id) >= cfg.side_quest.puppeteer_min_orders:
                 add("side_puppeteer_hidden", cfg.side_quest.puppeteer_hidden)
-            rows.append(PlayerResult(p.user_id, p.name, p.initial_role_id, p.role_id, p.target_id, done, unmasked, correct, tuple(lines), sum(x.points for x in lines)))
+            rows.append(PlayerResult(p.user_id, p.name, p.initial_role_id, p.role_id, p.target_id, done, unmasked, correct, tuple(lines), sum(x.points for x in lines), found_by))
         return GameResults(tuple(rows), tuple(sorted(rows, key=lambda x: (-x.total, x.name))), self._puppeteer_id, self._puppet_id)
 
     def cancel(self) -> None:
