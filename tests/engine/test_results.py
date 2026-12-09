@@ -217,3 +217,64 @@ def test_each_score_line_has_configured_nonempty_message():
         for line in player.lines:
             assert line.text
             assert line.text == CONFIG.scoring.messages[line.reason_key]
+
+
+
+def test_maudit_curse_kept_and_broken_scores():
+    for done, expected_key, expected_points in ((True, "curse_kept", 0), (False, "curse_broken", -2)):
+        g = Game(CONFIG, 1)
+        for uid in range(1, 6): g.join(uid, f"J{uid}")
+        g.assign_roles(random.Random(4))
+        for player in g.players: player.role_id = player.initial_role_id = "serpentin"
+        g.player(1).role_id = g.player(1).initial_role_id = "voleur"
+        g.player(2).role_id = g.player(2).initial_role_id = "droide"
+        g.start_match(0); g.steal_role(1, 2, 60)
+        accusation = g.accuse(2, 1, 100)
+        g.choose_curse(2, accusation.curses[0], 110)
+        g.start_debate(); g.start_vote()
+        for voter in range(1, 6): g.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter}, side_guess=0)
+        for player in g.players:
+            if player.role_id not in g.config.scoring.auto_objectives: g.declare_objective(player.user_id, done if player.user_id == 1 else True)
+        g.set_match_result(True); g.show_results()
+        scored = {p.user_id:p for p in g.compute_results().players}[1]
+        reasons = {line.reason_key:line.points for line in scored.lines}
+        assert reasons[expected_key] == expected_points
+        assert "objective_success" not in reasons and "objective_failed" not in reasons
+
+
+def test_wrong_accusation_scores_penalty_in_addition_to_objective():
+    g = Game(CONFIG, 1)
+    for uid in range(1, 6): g.join(uid, f"J{uid}")
+    g.assign_roles(random.Random(4))
+    for player in g.players: player.role_id = player.initial_role_id = "serpentin"
+    g.player(1).role_id = g.player(1).initial_role_id = "voleur"
+    g.start_match(0); g.steal_role(1, 2, 60); g.accuse(2, 3, 100)
+    g.start_debate(); g.start_vote()
+    for voter in range(1, 6): g.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter}, side_guess=0)
+    for player in g.players:
+        if player.role_id not in g.config.scoring.auto_objectives: g.declare_objective(player.user_id, True)
+    g.set_match_result(True); g.show_results()
+    lines = {line.reason_key:line.points for line in {p.user_id:p for p in g.compute_results().players}[2].lines}
+    assert lines["objective_success"] == 3 and lines["wrong_accusation"] == -1
+
+
+def test_pacifiste_objective_scores_five_points():
+    results, _ = score_game(["pacifiste", "droide", "serpentin", "double_face", "super_heros"], vote_rows(), {1: True, 2: True, 3: True, 4: True, 5: True})
+    lines = {line.reason_key:line.points for line in results[1].lines}
+    assert lines["objective_success"] == 5
+
+
+def test_maudit_without_chosen_curse_scores_nothing_even_if_declared_done():
+    g = Game(CONFIG, 1)
+    for uid in range(1, 6): g.join(uid, f"J{uid}")
+    g.assign_roles(random.Random(4))
+    for player in g.players: player.role_id = player.initial_role_id = "serpentin"
+    g.player(1).role_id = g.player(1).initial_role_id = "voleur"
+    g.start_match(0); g.steal_role(1, 2, 60); g.accuse(2, 1, 100)
+    g.start_debate(); g.start_vote()
+    for voter in range(1, 6): g.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter}, side_guess=0)
+    for player in g.players:
+        if player.role_id not in g.config.scoring.auto_objectives: g.declare_objective(player.user_id, True)
+    g.set_match_result(True); g.show_results()
+    lines = {line.reason_key: line.points for line in {p.user_id: p for p in g.compute_results().players}[1].lines}
+    assert lines["curse_kept"] == 0 and "objective_success" not in lines

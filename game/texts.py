@@ -141,10 +141,13 @@ def spectator_reveal_spec(game, results, config, texts: Texts) -> EmbedSpec:
     entries = []
     for seconds, kind, data in game.timeline():
         mm, ss = divmod(int(seconds), 60)
-        if kind == "droide": line = texts.get("spectator_droid", player=data["player"], order=data["order"])
+        if kind == "accusation": line = texts.get("spectator_accuse", detective=data["detective"], suspect=data["suspect"], verdict=texts.get("accusation_right" if data["correct"] else "accusation_wrong"))
+        elif kind == "malediction": line = texts.get("spectator_curse", thief=data["thief"], curse=data["curse"])
+        elif kind == "droide": line = texts.get("spectator_droid", player=data["player"], order=data["order"])
         elif kind == "double_face": line = texts.get("spectator_double", allegiance=data["allegiance"])
         elif kind == "vol": line = texts.get("spectator_steal", thief=data["thief"], victim=data["victim"], role=config.roles[data["role"]].name)
-        else: line = texts.get("spectator_puppet", order=data["order"])
+        elif kind == "marionnettiste": line = texts.get("spectator_puppet", order=data["order"])
+        else: line = texts.get("spectator_puppet", order=data.get("order", ""))
         entries.append(f"{mm:02}:{ss:02} · {line}")
     content = "\n".join([texts.get("spectator_roles_header"), *roles, "", texts.get("spectator_timeline_header"), *(entries or [texts.get("spectator_no_events")])])
     content = _truncate(content, 4000)
@@ -174,7 +177,7 @@ def side_quest_dm_spec(game, user_id: int, texts: Texts) -> EmbedSpec | None:
 
 def event_spec(event, texts: Texts) -> EmbedSpec:
     name = type(event).__name__
-    keys = {"DroidOrder": ("event_droid_title", "droid"), "DoubleFaceSwitch": ("event_double_title", "double_face"), "ThiefWindow": ("event_thief_title", "thief"), "PuppetOrder": ("event_puppet_title", "puppet"), "RoleStolen": ("event_stolen_title", "thief")}
+    keys = {"DroidOrder": ("event_droid_title", "droid"), "DoubleFaceSwitch": ("event_double_title", "double_face"), "ThiefWindow": ("event_thief_title", "thief"), "PuppetOrder": ("event_puppet_title", "puppet"), "RoleStolen": ("event_stolen_title", "thief"), "Accusation": ("event_accuse_title", "thief"), "CurseCast": ("event_curse_title", "thief")}
     title_key, color = keys[name]
     title = texts.get(title_key)
     if name == "ThiefWindow":

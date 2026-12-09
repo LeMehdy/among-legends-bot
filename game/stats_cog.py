@@ -21,6 +21,7 @@ class StatsCog(commands.Cog):
         role_config = __import__("game.engine", fromlist=["load_config"]).load_config(ROOT / "config" / "roles.yaml")
         self.roles = {k: v.name for k, v in role_config.roles.items()}
         self.roles["vole"] = role_config.timers.voleur.victim_role_name
+        self.roles["maudit"] = role_config.timers.voleur.cursed_role_name
         self.achievements = load_achievements(ROOT / "config" / "achievements.yaml")
 
     def send(self, spec):

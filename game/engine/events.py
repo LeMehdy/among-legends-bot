@@ -35,3 +35,18 @@ class RoleStolen:
     recipient_id: int
     text: str
     new_role_id: str
+
+
+@dataclass(frozen=True)
+class Accusation:
+    recipient_id: int
+    text: str
+    correct: bool
+    curses: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CurseCast:
+    recipient_id: int
+    text: str
+    curse: str

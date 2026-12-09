@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from game.engine import Game, Phase, load_config
-from game.engine.events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
+from game.engine.events import Accusation, CurseCast, DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
 from game.engine.results import ScoreLine
 from game.texts import Texts, achievements_unlocked_spec, event_spec, lobby_text, panel_spec, recap_spec, recap_text, role_dm_spec, role_dm_text, side_options, side_quest_dm_spec, side_quest_dm_text, spectator_live_spec, spectator_reveal_spec, status_text, vote_options
 
@@ -48,7 +48,7 @@ def test_dynamic_text_keys_exist():
     dynamic = [f"side_question_{q}" for q in ("who_is_puppet", "who_is_puppeteer")]
     dynamic += [f"phase_{phase.name.lower()}" for phase in __import__("game.engine", fromlist=["Phase"]).Phase]
     dynamic += [f"panel_{phase.name.lower()}" for phase in __import__("game.engine", fromlist=["Phase"]).Phase]
-    dynamic += [f"role_emoji_{role}" for role in CONFIG.roles] + ["role_emoji_default", "role_emoji_vole"]
+    dynamic += [f"role_emoji_{role}" for role in CONFIG.roles] + ["role_emoji_default", "role_emoji_vole", "role_emoji_maudit"]
     dynamic += ["event_droid_title", "event_double_title", "event_thief_title", "event_puppet_title", "event_stolen_title"]
     dynamic += ["validate_vote", "validate_vote_side", "sent", "puppet_dm_failed", "all_roles_received", "still_unreachable"]
     dynamic += ["join", "leave", "draw", "cancel", "launch", "resend", "my_role", "finish", "win", "loss",
@@ -90,7 +90,7 @@ def test_vote_options_include_other_players_and_enabled_roles_only():
     for _, _, roles in options:
         assert roles
         assert all(CONFIG.roles[role_id].enabled for role_id, _ in roles)
-        assert "vole" not in {role_id for role_id, _ in roles}
+        assert "vole" not in {role_id for role_id, _ in roles} and "maudit" not in {role_id for role_id, _ in roles}
 
 
 def test_every_literal_cog_text_key_exists():
@@ -195,7 +195,7 @@ def test_role_embed_roméo_others_and_stolen_role():
     assert len(other.fields) == 1 and other.fields[0][0] == "Objectif"
     game.player(2).role_id = "vole"
     stolen = role_dm_spec(game, 2, CONFIG, texts)
-    assert "Volé" in stolen.title and "Objectif" in stolen.fields[0][0]
+    assert "Détective" in stolen.title and "Objectif" in stolen.fields[0][0]
 
 
 def test_side_quest_embed_three_cases():
@@ -291,3 +291,22 @@ def test_spectator_reveal_contains_roles_and_timeline():
     assert "12:40 · Double-face passe imposteur" in spec.description
     assert "15:03 · J2 vole le rôle de J3 (Droïde)" in spec.description
     assert "Ordre du marionnettiste : Dis bonjour" in spec.description
+
+
+@pytest.mark.parametrize("event,title", [(Accusation(2,"txt",True,()),"event_accuse_title"),(CurseCast(1,"txt","mal"),"event_curse_title")])
+def test_accusation_event_specs(event,title):
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    spec = event_spec(event,texts)
+    assert spec.description == "txt" and texts.get(title) in spec.title
+
+
+def test_spectator_reveal_accusation_and_curse_timeline():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game = Game(CONFIG,1)
+    for i,name in enumerate(("Alice","Bob","Chlo?","Dan","Eve"),1): game.join(i,name)
+    game.assign_roles(random.Random(4)); game.start_match(0,random.Random(1))
+    game._timeline = [(100,"accusation",{"detective":"Bob","suspect":"Alice","correct":True}),
+                      (110,"malediction",{"thief":"Alice","curse":"Aller simple"})]
+    results = finished_game()[1]
+    rendered = spectator_reveal_spec(game,results,CONFIG,texts).description
+    assert "Bob" in rendered and "Alice" in rendered and "Aller simple" in rendered

@@ -1,14 +1,16 @@
 def test_game_cog_imports_and_registers_commands():
-    from game.cog import GameCog, PanelView, setup, to_embed
+    from game.cog import AccuseView, CurseView, DetectiveView, GameCog, PanelView, setup, to_embed
 
     assert callable(setup)
     assert callable(to_embed)
     assert PanelView is not None
+    assert AccuseView and CurseView and DetectiveView
     assert hasattr(__import__("game.cog", fromlist=["VoteView"]), "VoteView")
     assert hasattr(__import__("game.cog", fromlist=["SideQuestView"]), "SideQuestView")
     class Bot: pass
     cog = GameCog(Bot())
     assert cog.role_view_for("marionnettiste") is None
+    assert isinstance(cog.role_view_for("vole"), DetectiveView)
     names = {command.name for command in GameCog.__cog_app_commands__}
     assert {"partie", "role", "statut", "annuler"} <= names
 

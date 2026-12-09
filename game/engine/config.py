@@ -96,6 +96,13 @@ class VoleurTimer:
     window_end_minute: int
     victim_role_name: str
     victim_objective: str
+    accuse_end_minute: int
+    wrong_accusation_points: int
+    curse_broken_points: int
+    curse_offer_count: int
+    cursed_role_name: str
+    cursed_objective: str
+    curses: tuple[str, ...]
     messages: dict[str, str]
 
 
@@ -201,19 +208,31 @@ def parse_config(data: dict) -> GameConfig:
     if start_min >= end_min:
         raise ConfigError("timers.voleur.window_start_minute doit être inférieur à window_end_minute.")
     vol_messages = _mapping(_required(vol, "messages", "timers.voleur"), "timers.voleur.messages")
-    if any(not isinstance(vol_messages.get(k), str) or not vol_messages[k].strip() for k in ("window_open", "window_close", "victim")):
+    if any(not isinstance(vol_messages.get(k), str) or not vol_messages[k].strip() for k in ("window_open", "window_close", "victim", "accuse_right", "accuse_wrong", "cursed")):
         raise ConfigError("timers.voleur.messages doit contenir window_open, window_close et victim.")
     name = _required(vol, "victim_role_name", "timers.voleur")
     objective = _required(vol, "victim_objective", "timers.voleur")
     if not isinstance(name, str) or not name.strip() or not isinstance(objective, str) or not objective.strip():
         raise ConfigError("timers.voleur victim_role_name et victim_objective doivent être des textes non vides.")
+    accuse_end = positive_int(vol, "accuse_end_minute", "timers.voleur")
+    if accuse_end <= start_min: raise ConfigError("timers.voleur.accuse_end_minute doit être supérieur à window_start_minute.")
+    wrong_points = _required(vol, "wrong_accusation_points", "timers.voleur")
+    broken_points = _required(vol, "curse_broken_points", "timers.voleur")
+    if type(wrong_points) is not int or wrong_points > 0 or type(broken_points) is not int or broken_points > 0:
+        raise ConfigError("Les pénalités du voleur doivent être des entiers négatifs ou nuls.")
+    curses = text_list(vol, "curses", "timers.voleur")
+    offer_count = positive_int(vol, "curse_offer_count", "timers.voleur")
+    if offer_count > len(curses): raise ConfigError("curse_offer_count ne peut dépasser le nombre de malédictions.")
+    cursed_name = _required(vol, "cursed_role_name", "timers.voleur")
+    cursed_objective = _required(vol, "cursed_objective", "timers.voleur")
+    if not isinstance(cursed_name, str) or not cursed_name.strip() or not isinstance(cursed_objective, str) or not cursed_objective.strip(): raise ConfigError("Le rôle Maudit doit avoir un nom et un objectif.")
     df_min, df_max = check_range(df, "switch_min_minutes", "switch_max_minutes", "timers.double_face")
     d_first_min, d_first_max = check_range(dro, "first_order_min_minute", "first_order_max_minute", "timers.droide")
     d_every_min, d_every_max = check_range(dro, "every_min_minutes", "every_max_minutes", "timers.droide")
     timers = TimerConfig(
         DoubleFaceTimer(df_min, df_max, df_start, df_messages),
         DroideTimer(d_first_min, d_first_max, d_every_min, d_every_max, text_list(dro, "orders", "timers.droide", 1)),
-        VoleurTimer(start_min, end_min, name, objective, dict(vol_messages)),
+        VoleurTimer(start_min, end_min, name, objective, accuse_end, wrong_points, broken_points, offer_count, cursed_name, cursed_objective, curses, dict(vol_messages)),
     )
     raw_scoring = _mapping(_required(root, "scoring", "configuration"), "scoring")
     def role_points(key: str) -> dict[str, int]:
@@ -248,7 +267,7 @@ def parse_config(data: dict) -> GameConfig:
     per_extra = nonnegative_int(escroc_votes, "per_extra", "scoring.escroc_votes")
     escroc_votes = {"min_votes": min_votes, "base": base, "per_extra": per_extra}
     messages_raw = _mapping(_required(raw_scoring, "messages", "scoring"), "scoring.messages")
-    message_keys = ("objective_success", "objective_failed", "correct_guess", "found_penalty", "escroc_votes", "undetected_bonus", "loss_penalty")
+    message_keys = ("objective_success", "objective_failed", "correct_guess", "found_penalty", "escroc_votes", "undetected_bonus", "loss_penalty", "wrong_accusation", "curse_kept", "curse_broken")
     if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in message_keys):
         raise ConfigError("scoring.messages doit fournir un texte non vide pour chaque ligne.")
     sqs = _mapping(_required(raw_scoring, "side_quest", "scoring"), "scoring.side_quest")

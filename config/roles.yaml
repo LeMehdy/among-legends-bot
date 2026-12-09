@@ -51,6 +51,12 @@ roles:
     target: none
     enabled: true
     mj_intro: "Tu es l'Escroc. Ton but, c'est que tout le monde te prenne pour l'Imposteur. Joue suspect, mais pas trop."
+  pacifiste:
+    name: Pacifiste
+    objective: Gagne la partie avec 0 kill, le plus d'assists de ton équipe et le moins de morts de ton équipe.
+    target: none
+    enabled: true
+    mj_intro: Tu es le Pacifiste. Tu ne tues personne, tu ne meurs jamais, et pourtant tu es partout. Gandhi en support.
   voleur:
     name: Voleur
     objective: Pendant les 15 premières minutes, tu peux voler le rôle d'un autre joueur (une seule fois). Tu prends alors son objectif.
@@ -118,12 +124,28 @@ timers:
   voleur:
     window_start_minute: 0
     window_end_minute: 15
-    victim_role_name: Volé
-    victim_objective: Ton rôle t'a été volé. Il te reste une mission simple, gagner la partie avec ton équipe.
+    victim_role_name: Détective
+    victim_objective: "Trouve qui t'a volé ton rôle et accuse-le avec le bouton de ton MP (un seul essai, avant la 30e minute). Sinon, gagne la partie avec ton équipe."
+    accuse_end_minute: 30
+    wrong_accusation_points: -1
+    curse_broken_points: -2
+    curse_offer_count: 5
+    cursed_role_name: Maudit
+    cursed_objective: "Tu as été démasqué. Respecte ta malédiction jusqu'à la fin de la partie."
+    curses:
+    - "Ultime sous contrôle : tu ne lances plus ton ultime tant que le Détective n'a pas dit « vas-y » en vocal."
+    - "Shopping imposé : le Détective choisit ton prochain objet complet, même s'il ne sert à rien."
+    - "L'ombre : tu restes collé au Détective jusqu'à la fin. Là où il va, tu vas."
+    - "Kill réservé : tu n'as plus le droit de finir un champion."
+    - "Pieds nus : interdit d'acheter des bottes. Si tu en as, tu les vends."
+    - "Aller simple : interdit de back. Tu ne rentres à la base qu'en mourant."
     messages:
       window_open: Tu peux voler un rôle jusqu'à la 15e minute. Utilise le bouton de ton MP de rôle.
       window_close: C'est trop tard, la fenêtre de vol est fermée. Tu gardes ton rôle de Voleur.
-      victim: Quelqu'un t'a volé ton rôle ! Tu es maintenant « Volé » et ton seul objectif est de gagner la partie avec ton équipe.
+      victim: Quelqu'un t'a volé ton rôle ! Tu es maintenant Détective. Trouve le coupable et accuse-le avant la 30e minute.
+      accuse_right: "Bonne accusation : ton rôle t'est rendu. Choisis une malédiction pour le Voleur."
+      accuse_wrong: "Mauvaise accusation. Ton essai est consommé."
+      cursed: "Tu es Maudit. Malédiction : {curse}"
 
 side_quests:
   puppet:
@@ -148,7 +170,7 @@ scoring:
     puppet_finds_puppeteer: 2
     puppeteer_hidden: 2
     puppeteer_min_orders: 2
-  objective_points: {default: 3, droide: 4, serpentin: 4, super_heros: 5}
+  objective_points: {default: 3, droide: 4, serpentin: 4, super_heros: 5, pacifiste: 5}
   correct_guess: {default: 1, imposteur: 2}
   found_penalty: -1
   undetected_bonus:
@@ -171,3 +193,6 @@ scoring:
     side_guess_puppet: A trouvé la marionnette
     side_puppet_found: A trouvé son marionnettiste
     side_puppeteer_hidden: Marionnettiste resté caché
+    wrong_accusation: Mauvaise accusation
+    curse_kept: Malédiction respectée
+    curse_broken: Malédiction rompue

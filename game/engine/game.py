@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from .config import GameConfig, RoleDef
-from .events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
+from .events import Accusation, CurseCast, DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
 from .results import GameResults, PlayerResult, ScoreLine
 
 
@@ -47,6 +47,12 @@ class Game:
         self._puppet_id: int | None = None
         self._side_guesses: dict[int, int] = {}
         self._stolen = False
+        self._thief_id: int | None = None
+        self._detective_id: int | None = None
+        self._accused = False
+        self._wrong_accusation = False
+        self._curse_offer: tuple[str, ...] = ()
+        self._curse_chosen = False
         self._role_state: dict[int, dict] = {}
         self._double_times: list[float] = []
         self._double_start = "allie"
@@ -245,7 +251,11 @@ class Game:
             lines = []
             def add(key, points):
                 lines.append(ScoreLine(key, cfg.messages[key], points))
-            if cfg.auto_objectives.get(p.role_id) == "imposteur_votes":
+            if p.role_id == "maudit":
+                # Sans malédiction choisie, rien à rompre : le Maudit ne marque pas de points d'objectif.
+                broken = self._curse_chosen and not done
+                add("curse_broken" if broken else "curse_kept", self.config.timers.voleur.curse_broken_points if broken else 0)
+            elif cfg.auto_objectives.get(p.role_id) == "imposteur_votes":
                 if done:
                     ev = cfg.escroc_votes
                     add("escroc_votes", ev["base"] + (self._imposteur_votes(p) - ev["min_votes"]) * ev["per_extra"])
@@ -253,6 +263,8 @@ class Game:
                     add("objective_failed", 0)
             else:
                 add("objective_success" if done else "objective_failed", cfg.objective_points.get(p.role_id, cfg.objective_points["default"]) if done else 0)
+            if p.user_id == self._detective_id and self._wrong_accusation:
+                add("wrong_accusation", self.config.timers.voleur.wrong_accusation_points)
             if guessed_right:
                 add("correct_guess", sum(cfg.correct_guess.get(role, cfg.correct_guess["default"]) for role in guessed_right))
             if found_by: add("found_penalty", found_by * cfg.found_penalty)
@@ -285,6 +297,9 @@ class Game:
         if player.role_id == "vole":
             t = self.config.timers.voleur
             return RoleDef("vole", t.victim_role_name, t.victim_objective, "none", False, "")
+        if player.role_id == "maudit":
+            t = self.config.timers.voleur
+            return RoleDef("maudit", t.cursed_role_name, t.cursed_objective, "none", False, "")
         return self.config.roles[player.role_id]
 
     def _holder(self, role_id: str) -> Player | None:
@@ -391,4 +406,59 @@ class Game:
         self._role_state[user_id] = victim_state
         self._role_state[target_id] = thief_state
         self._stolen = True
+        self._thief_id, self._detective_id = user_id, target_id
         return RoleStolen(target_id, cfg.messages["victim"], "vole")
+
+
+    def can_accuse(self, user_id: int, now: float) -> bool:
+        return (self.phase is Phase.IN_GAME and self._stolen and not self._accused
+                and user_id == self._detective_id and self.started_at is not None
+                and now - self.started_at < self.config.timers.voleur.accuse_end_minute * 60
+                and self.player(user_id).role_id == "vole")
+
+    def accuse(self, user_id: int, suspect_id: int, now: float) -> Accusation:
+        if self.phase is not Phase.IN_GAME: raise GameError("L'accusation est disponible seulement pendant la partie.")
+        if not self._stolen: raise GameError("Aucun rôle n'a encore été volé.")
+        detective = self.player(user_id); suspect = self.player(suspect_id)
+        if user_id != self._detective_id or detective.role_id != "vole": raise GameError("Seul le Détective peut accuser.")
+        if self._accused: raise GameError("Tu as déjà utilisé ton unique accusation.")
+        if suspect_id == user_id: raise GameError("Tu ne peux pas t'accuser toi-même.")
+        if self.started_at is None or now - self.started_at >= self.config.timers.voleur.accuse_end_minute * 60: raise GameError("Le délai pour accuser est dépassé.")
+        self._accused = True
+        correct = suspect_id == self._thief_id
+        curses: tuple[str, ...] = ()
+        cfg = self.config.timers.voleur
+        elapsed = max(0.0, now - self.started_at)
+        self._timeline.append((elapsed, "accusation", {"detective": detective.name, "suspect": suspect.name, "correct": correct}))
+        if correct:
+            thief = self.player(self._thief_id)
+            old_role, old_target = thief.role_id, thief.target_id
+            detective_role, detective_target = detective.role_id, detective.target_id
+            thief_state = self._role_state.pop(thief.user_id, {})
+            detective_state = self._role_state.pop(detective.user_id, {})
+            thief.role_id, thief.target_id = detective_role, detective_target
+            detective.role_id, detective.target_id = old_role, old_target
+            if detective.target_id == detective.user_id: detective.target_id = thief.user_id
+            thief.role_id, thief.target_id = "maudit", None
+            self._role_state[thief.user_id] = {}
+            # Le voleur détenait l'état du rôle volé (ex. camp du Double-face) : il revient au Détective.
+            self._role_state[detective.user_id] = thief_state
+            curses = tuple(self._rng.sample(cfg.curses, cfg.curse_offer_count))
+            self._curse_offer = curses
+            text = cfg.messages["accuse_right"]
+        else:
+            self._wrong_accusation = True
+            text = cfg.messages["accuse_wrong"]
+        return Accusation(user_id, text, correct, curses)
+
+    def choose_curse(self, user_id: int, curse: str, now: float) -> CurseCast:
+        if self.phase is not Phase.IN_GAME: raise GameError("La malédiction se choisit seulement pendant la partie.")
+        if user_id != self._detective_id: raise GameError("Seul le Détective peut choisir la malédiction.")
+        if not self._curse_offer: raise GameError("Aucune malédiction n'est à choisir.")
+        if self._curse_chosen: raise GameError("La malédiction a déjà été choisie.")
+        if curse not in self._curse_offer: raise GameError("Cette malédiction ne faisait pas partie des choix proposés.")
+        self._curse_chosen = True
+        thief = self.player(self._thief_id)
+        elapsed = max(0.0, now - (self.started_at or now))
+        self._timeline.append((elapsed, "malediction", {"thief": thief.name, "curse": curse}))
+        return CurseCast(thief.user_id, self.config.timers.voleur.messages["cursed"].format(curse=curse), curse)

@@ -150,3 +150,88 @@ def test_phase_gates():
 def yaml_data():
     import yaml
     return yaml.safe_load((Path(__file__).parents[2]/"config"/"roles.yaml").read_text(encoding="utf-8"))
+
+
+
+def test_detective_and_pacifiste_config():
+    v = CONFIG.timers.voleur
+    assert v.victim_role_name == "D\u00e9tective"
+    assert (v.accuse_end_minute, v.wrong_accusation_points, v.curse_broken_points, v.curse_offer_count) == (30, -1, -2, 5)
+    assert len(v.curses) == 6 and v.cursed_role_name == "Maudit"
+    assert CONFIG.roles["pacifiste"].enabled and CONFIG.scoring.objective_points["pacifiste"] == 5
+    for key in ("wrong_accusation", "curse_kept", "curse_broken"): assert CONFIG.scoring.messages[key]
+
+
+def test_detective_config_validation():
+    for mutate in (lambda d: d["timers"]["voleur"].update(curses=[]),
+                   lambda d: d["timers"]["voleur"].update(accuse_end_minute=0),
+                   lambda d: d["timers"]["voleur"].update(curse_offer_count=7),
+                   lambda d: d["timers"]["voleur"].update(wrong_accusation_points=1)):
+        d = yaml_data(); mutate(d)
+        with pytest.raises(ConfigError): parse_config(d)
+
+
+def test_detective_right_accusation_restores_role_and_offers_curses():
+    g = game_with(**{"1": "voleur", "2": "droide"}); g.steal_role(1, 2, 160)
+    assert g.role_of(2).name == "D\u00e9tective"
+    a = g.accuse(2, 1, 200)
+    assert a.correct and len(a.curses) == 5 and set(a.curses) <= set(CONFIG.timers.voleur.curses)
+    assert g.player(2).role_id == "droide" and g.player(1).role_id == "maudit"
+    e = g.choose_curse(2, a.curses[0], 210)
+    assert e.recipient_id == 1 and e.curse == a.curses[0] and a.curses[0] in e.text
+    assert [k for _, k, _ in g.timeline()][-2:] == ["accusation", "malediction"]
+
+
+def test_detective_wrong_accusation_single_try():
+    g = game_with(**{"1": "voleur"}); g.steal_role(1, 2, 160)
+    a = g.accuse(2, 3, 200)
+    assert not a.correct and a.curses == () and g.player(2).role_id == "vole"
+    with pytest.raises(GameError): g.accuse(2, 1, 210)
+
+
+def test_accuse_guards():
+    g = game_with(**{"1": "voleur"})
+    with pytest.raises(GameError): g.accuse(2, 1, 150)
+    g.steal_role(1, 2, 160)
+    with pytest.raises(GameError): g.accuse(3, 1, 200)
+    with pytest.raises(GameError): g.accuse(2, 2, 200)
+    with pytest.raises(GameError): g.accuse(2, 1, 100 + 30 * 60)
+    assert g.can_accuse(2, 200) and not g.can_accuse(2, 100 + 30 * 60)
+    g.phase = __import__("game.engine", fromlist=["Phase"]).Phase.DEBATE
+    assert not g.can_accuse(2, 200)
+    with pytest.raises(GameError): g.accuse(2, 1, 200)
+
+
+def test_choose_curse_guards():
+    g = game_with(**{"1": "voleur"}); g.steal_role(1, 2, 160); a = g.accuse(2, 1, 200)
+    with pytest.raises(GameError): g.choose_curse(3, a.curses[0], 210)
+    with pytest.raises(GameError): g.choose_curse(2, "pas proposee", 210)
+    g.choose_curse(2, a.curses[0], 210)
+    with pytest.raises(GameError): g.choose_curse(2, a.curses[1], 220)
+
+
+def test_restore_romeo_target_and_double_face_events():
+    g = game_with(**{"1": "voleur", "2": "romeo"}); g.player(2).target_id = 1
+    g.steal_role(1, 2, 160); g.accuse(2, 1, 200)
+    assert g.player(2).role_id == "romeo" and g.player(2).target_id == 1
+    h = game_with(**{"1": "voleur", "2": "double_face"}); h.due_events(100)
+    h.steal_role(1, 2, 160); h.accuse(2, 1, 200)
+    ev = [e for e in h.due_events(100 + 30 * 60) if hasattr(e, "allegiance")]
+    assert ev and all(e.recipient_id == 2 for e in ev)
+
+
+def test_good_accusation_without_curse_choice_can_finish():
+    g = game_with(**{"1": "voleur"}); g.steal_role(1, 2, 160); g.accuse(2, 1, 200)
+    g.start_debate(); g.start_vote(); g._puppeteer_id = g._puppet_id = None
+    for i in range(1, 6): g.submit_vote(i, {j: "imposteur" for j in range(1, 6) if j != i}, 0)
+    for i in g.missing_declarations(): g.declare_objective(i, True)
+    g.set_match_result(True); g.show_results(); g.compute_results()
+
+
+def test_restored_role_gets_back_its_own_state():
+    g = game_with(**{"1": "voleur", "2": "double_face"})
+    g.due_events(100 + 30 * 60)
+    before = dict(g._role_state[2])
+    g.steal_role(1, 2, 100 + 60)
+    g.accuse(2, 1, 100 + 120)
+    assert g._role_state[2] == before and g._role_state[1] == {}

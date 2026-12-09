@@ -3,7 +3,7 @@
 from .config import ConfigError, GameConfig, GameRules, RoleDef, TimerConfig, ScoringConfig, PuppetQuestConfig, SideQuestsConfig, SideQuestScoring, load_config, parse_config
 from .game import Game, GameError, Phase, Player
 from .results import GameResults, PlayerResult, ScoreLine
-from .events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
+from .events import Accusation, CurseCast, DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
 
 __all__ = ["ConfigError", "GameConfig", "GameRules", "RoleDef", "TimerConfig", "ScoringConfig", "PuppetQuestConfig", "SideQuestsConfig", "SideQuestScoring", "GameResults", "PlayerResult", "ScoreLine", "load_config", "parse_config",
-           "Game", "GameError", "Phase", "Player", "DoubleFaceSwitch", "DroidOrder", "PuppetOrder", "RoleStolen", "ThiefWindow"]
+           "Accusation", "CurseCast", "Game", "GameError", "Phase", "Player", "DoubleFaceSwitch", "DroidOrder", "PuppetOrder", "RoleStolen", "ThiefWindow"]

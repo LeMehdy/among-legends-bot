@@ -77,7 +77,9 @@ texts:
   role_emoji_romeo: "💘"
   role_emoji_escroc: "🃏"
   role_emoji_voleur: "🕵️"
-  role_emoji_vole: "👜"
+  role_emoji_vole: "🕵️"
+  role_emoji_pacifiste: "🕊️"
+  role_emoji_maudit: "⛓️"
   alignment: "Ton camp actuel : **{alignment}**"
   camp_allie: "allié (tu dois gagner)"
   camp_imposteur: "imposteur (tu dois perdre)"
@@ -117,6 +119,15 @@ texts:
 
   # ── Voleur ─────────────────────────────────────────────────────────────
   choose_victim: "Choisis ta victime :"
+  accuse: "Accuser"
+  accuse_confirm: "Confirmer l'accusation"
+  choose_suspect: "Qui t'a volé ton rôle ?"
+  choose_curse: "Choisis une malédiction :"
+  event_accuse_title: "🕵️ Accusation"
+  event_curse_title: "⛓️ Malédiction"
+  accusation_right: "bonne accusation"
+  accusation_wrong: "mauvaise accusation"
+  accuse_wrong: "Le délai est passé ou cette accusation n'est plus disponible."
 
   # ── Erreurs et confirmations ───────────────────────────────────────────
   already_running: "Une partie est déjà en cours. Une à la fois, on n'est pas au multiverse."
@@ -181,6 +192,8 @@ texts:
   spectator_double: "Double-face passe {allegiance}"
   spectator_steal: "{thief} vole le rôle de {victim} ({role})"
   spectator_puppet: "Ordre du marionnettiste : {order}"
+  spectator_accuse: "{detective} accuse {suspect} : {verdict}"
+  spectator_curse: "{thief} reçoit une malédiction : {curse}"
 
   # Musique
   music_title: "Musique"

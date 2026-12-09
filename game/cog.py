@@ -75,7 +75,7 @@ class GameCog(commands.Cog):
 
     def role_view_for(self, role_id):
         """Construit les actions privées adaptées au rôle."""
-        return RoleView(self, role_id) if role_id == "voleur" else None
+        return RoleView(self, role_id) if role_id == "voleur" else DetectiveView(self) if role_id == "vole" else None
 
     async def refresh_panel(self):
         """Met à jour l'embed unique et ses boutons pour la phase actuelle."""
@@ -542,6 +542,25 @@ class ObjectiveView(BaseView):
             await self.cog.error(interaction, str(error))
 
 
+class DetectiveView(BaseView):
+    """Action privée du Détective."""
+
+    def __init__(self, cog):
+        super().__init__(cog)
+        self.accuse_button.label = cog.say("accuse")
+
+    @discord.ui.button(label="accuse")
+    async def accuse_button(self, interaction, button):
+        if not self.cog.player_check(interaction):
+            await self.cog.error(interaction, self.cog.say("player_only"))
+            return
+        if not self.cog.game.can_accuse(interaction.user.id, time.monotonic()):
+            await self.cog.error(interaction, self.cog.say("accuse_wrong"))
+            return
+        options = [discord.SelectOption(label=p.name, value=str(p.user_id)) for p in self.cog.game.players if p.user_id != interaction.user.id]
+        await interaction.response.send_message(self.cog.say("choose_suspect"), view=AccuseView(self.cog, interaction.user.id, options), ephemeral=True)
+
+
 class RoleView(BaseView):
     """Actions privées du voleur."""
 
@@ -556,6 +575,60 @@ class RoleView(BaseView):
             return
         options = [discord.SelectOption(label=p.name, value=str(p.user_id)) for p in self.cog.game.players if p.user_id != interaction.user.id]
         await interaction.response.send_message(self.cog.say("choose_victim"), view=StealView(self.cog, options), ephemeral=True)
+
+
+class AccuseView(BaseView):
+    def __init__(self, cog, detective_id, options):
+        super().__init__(cog, timeout=300)
+        self.detective_id, self.selected = detective_id, None
+        self.select = discord.ui.Select(placeholder=cog.say("choose_suspect"), options=options, min_values=1, max_values=1)
+        self.select.callback = self.choose
+        self.add_item(self.select)
+        button = discord.ui.Button(label=cog.say("accuse_confirm"), style=discord.ButtonStyle.danger)
+        button.callback = self.confirm
+        self.add_item(button)
+
+    async def choose(self, interaction):
+        self.selected = int(self.select.values[0])
+        await interaction.response.defer()
+
+    async def confirm(self, interaction):
+        if self.selected is None:
+            await self.cog.error(interaction, self.cog.say("choose_suspect")); return
+        try:
+            result = self.cog.game.accuse(self.detective_id, self.selected, time.monotonic())
+            if result.correct:
+                role = role_dm_spec(self.cog.game, self.detective_id, self.cog.config, self.cog.texts)
+                await self.cog.send_dm(self.detective_id, content=result.text, embed=to_embed(role), view=self.cog.role_view_for(self.cog.game.player(self.detective_id).role_id))
+                await self.cog.send_dm(self.detective_id, content="\n".join(result.curses), view=CurseView(self.cog, self.detective_id, result.curses))
+            else:
+                await interaction.response.send_message(result.text, ephemeral=True)
+            if result.correct:
+                await interaction.response.send_message(result.text, ephemeral=True)
+            await self.cog.refresh_panel()
+        except GameError as error:
+            await self.cog.error(interaction, str(error))
+
+
+class CurseView(BaseView):
+    def __init__(self, cog, detective_id, curses):
+        super().__init__(cog, timeout=300)
+        self.detective_id = detective_id
+        for curse in curses:
+            button = discord.ui.Button(label=curse[:80], style=discord.ButtonStyle.secondary)
+            async def cast(interaction, value=curse):
+                try:
+                    event = self.cog.game.choose_curse(self.detective_id, value, time.monotonic())
+                    for child in self.children: child.disabled = True
+                    await interaction.response.edit_message(view=self)
+                    await self.cog.send_dm(event.recipient_id, embed=to_embed(event_spec(event, self.cog.texts)))
+                    role = role_dm_spec(self.cog.game, event.recipient_id, self.cog.config, self.cog.texts)
+                    await self.cog.send_dm(event.recipient_id, embed=to_embed(role))
+                    await self.cog.refresh_panel()
+                except GameError as error:
+                    await self.cog.error(interaction, str(error))
+            button.callback = cast
+            self.add_item(button)
 
 
 class OrderView(BaseView):
@@ -681,7 +754,7 @@ class StealView(BaseView):
             new_role = self.cog.game.player(player_id).role_id
             role = role_dm_spec(self.cog.game, player_id, self.cog.config, self.cog.texts)
             await self.cog.send_dm(player_id, embed=to_embed(role), view=self.cog.role_view_for(new_role))
-            await self.cog.send_dm(event.recipient_id, embed=to_embed(event_spec(event, self.cog.texts)))
+            await self.cog.send_dm(event.recipient_id, content=event.text, embed=to_embed(role_dm_spec(self.cog.game, event.recipient_id, self.cog.config, self.cog.texts)), view=DetectiveView(self.cog))
             await self.cog.refresh_panel()
             await interaction.followup.send(self.cog.say("sent"), ephemeral=True)
         except GameError as error:
