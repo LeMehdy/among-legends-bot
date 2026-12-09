@@ -8,7 +8,7 @@ import yaml
 from game.engine import Game, Phase, load_config
 from game.engine.events import DoubleFaceSwitch, DroidOrder, PuppetOrder, RoleStolen, ThiefWindow
 from game.engine.results import ScoreLine
-from game.texts import Texts, event_spec, lobby_text, panel_spec, recap_spec, recap_text, role_dm_spec, role_dm_text, side_options, side_quest_dm_spec, side_quest_dm_text, status_text, vote_options
+from game.texts import Texts, achievements_unlocked_spec, event_spec, lobby_text, panel_spec, recap_spec, recap_text, role_dm_spec, role_dm_text, side_options, side_quest_dm_spec, side_quest_dm_text, spectator_live_spec, spectator_reveal_spec, status_text, vote_options
 
 ROOT = Path(__file__).parents[1]
 CONFIG = load_config(ROOT / "config" / "roles.yaml")
@@ -248,3 +248,46 @@ def test_all_text_keys_used_in_texts_and_cog_are_configured():
     keys.discard("phase_")
     role_keys = {"role_emoji_default", *(f"role_emoji_{role}" for role in CONFIG.roles)}
     assert (keys | dynamic | role_keys) <= data.keys()
+
+
+def test_achievements_unlocked_spec():
+    spec = achievements_unlocked_spec([("Chloé", "🏆", "MVP")], Texts.load(ROOT / "config" / "mj.yaml"))
+    assert spec.title == "Succès débloqués" and "Chloé : 🏆 MVP" in spec.description
+
+
+def test_spectator_live_never_reveals_secrets_across_phases():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game = Game(CONFIG, 1)
+    for i, name in enumerate(("Alice", "Bob", "Chloé", "Dan", "Eve"), 1): game.join(i, name)
+    game.assign_roles(random.Random(4))
+    for p in game.players: p.role_id = p.initial_role_id = "serpentin"
+    game.player(1).role_id = "droide"
+    game.start_match(0, random.Random(1))
+    game._puppeteer_id, game._puppet_id = 1, 2
+    game.due_events(10000)
+    game.due_events(10000)
+    game._timeline.extend([(12, "vol", {"thief": "Alice", "victim": "Bob", "role": "droide"}),
+                           (13, "marionnettiste", {"order": "ORDRE SECRET"})])
+    phases = [Phase.LOBBY, Phase.ROLES_ASSIGNED, Phase.IN_GAME, Phase.DEBATE, Phase.VOTE]
+    forbidden = [role.name for role in CONFIG.roles.values()] + [x for x in CONFIG.roles if x]
+    for phase in phases:
+        game.phase = phase
+        spec = spectator_live_spec(game, texts, 123456, 3)
+        rendered = " ".join([spec.title, spec.description, *(n + v for n, v, _ in spec.fields)]).lower()
+        assert "ordre secret" not in rendered and "imposteur" not in rendered and "allié" not in rendered
+        assert all(value.lower() not in rendered for value in forbidden)
+
+
+def test_spectator_reveal_contains_roles_and_timeline():
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game, results = finished_game()
+    game._timeline = [(432, "droide", {"player": "J1", "order": "Vends tes bottes"}),
+                      (760, "double_face", {"allegiance": "imposteur"}),
+                      (903, "vol", {"thief": "J2", "victim": "J3", "role": "droide"}),
+                      (950, "marionnettiste", {"order": "Dis bonjour"})]
+    spec = spectator_reveal_spec(game, results, CONFIG, texts)
+    assert "Les coulisses" == spec.title
+    assert "07:12 · J1 reçoit : Vends tes bottes" in spec.description
+    assert "12:40 · Double-face passe imposteur" in spec.description
+    assert "15:03 · J2 vole le rôle de J3 (Droïde)" in spec.description
+    assert "Ordre du marionnettiste : Dis bonjour" in spec.description

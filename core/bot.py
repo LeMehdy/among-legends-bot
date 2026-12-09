@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 EXTENSIONS: tuple[str, ...] = (
     "core.cog",
     "game.cog",
+    "game.stats_cog",
 )
 
 

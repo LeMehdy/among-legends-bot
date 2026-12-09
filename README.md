@@ -28,3 +28,7 @@ cp .env.example .env   # puis remplis DISCORD_TOKEN et GUILD_ID
 - `game/` : logique du jeu (testée sans Discord) et cog du jeu
 - `music/` : cog musique (wavelink + Lavalink)
 - `tests/` : tests pytest
+
+## Salon spectateur
+
+Crée un salon où `@everyone` ne peut pas écrire, puis donne au bot les droits Voir le salon, Envoyer des messages et Intégrer des liens. Renseigne son identifiant dans `SPECTATOR_CHANNEL_ID` du fichier `.env`.

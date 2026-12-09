@@ -54,6 +54,11 @@ class Game:
         self._votes: dict[int, dict[int, str]] = {}
         self._objectives: dict[int, bool] = {}
         self._won: bool | None = None
+        self._timeline: list[tuple[float, str, dict]] = []
+
+    def timeline(self) -> list[tuple[float, str, dict]]:
+        """Événements secrets horodatés depuis le début de la partie."""
+        return sorted(((s, k, dict(d)) for s, k, d in self._timeline), key=lambda row: row[0])
 
     def join(self, user_id: int, name: str) -> Player:
         if self.phase is not Phase.LOBBY:
@@ -230,6 +235,7 @@ class Game:
         for p in self.players:
             # Nombre de votants qui ont trouvé le rôle de p (pénalité, démasqué).
             found_by = sum(self._votes[v].get(p.user_id) in (p.initial_role_id, p.role_id) for v in self._votes if v != p.user_id)
+            imposteur_votes = sum(self._votes[v].get(p.user_id) == "imposteur" for v in self._votes if v != p.user_id)
             unmasked = found_by > (len(self.players) - 1) / 2
             # Rôles que p a bien devinés chez les autres (points de devinette).
             mine = self._votes.get(p.user_id, {})
@@ -258,7 +264,7 @@ class Game:
                 add("side_puppet_found", cfg.side_quest.puppet_finds_puppeteer)
             if p.user_id == self._puppeteer_id and (self._side_guesses.get(self._puppet_id) != self._puppeteer_id) and self.orders_sent(p.user_id) >= cfg.side_quest.puppeteer_min_orders:
                 add("side_puppeteer_hidden", cfg.side_quest.puppeteer_hidden)
-            rows.append(PlayerResult(p.user_id, p.name, p.initial_role_id, p.role_id, p.target_id, done, unmasked, correct, tuple(lines), sum(x.points for x in lines), found_by))
+            rows.append(PlayerResult(p.user_id, p.name, p.initial_role_id, p.role_id, p.target_id, done, unmasked, correct, tuple(lines), sum(x.points for x in lines), found_by, imposteur_votes))
         return GameResults(tuple(rows), tuple(sorted(rows, key=lambda x: (-x.total, x.name))), self._puppeteer_id, self._puppet_id)
 
     def cancel(self) -> None:
@@ -296,6 +302,7 @@ class Game:
             i = self._due_index["double_face"]
             allegiance = self._double_start if i % 2 == 0 else ("imposteur" if self._double_start == "allie" else "allie")
             self._role_state.setdefault(holder.user_id, {})["allegiance"] = allegiance
+            self._timeline.append((self._double_times[i], "double_face", {"player": holder.name, "allegiance": allegiance}))
             due.append((self._double_times[i], DoubleFaceSwitch(holder.user_id, self._rng.choice(t.double_face.messages[allegiance]), allegiance)))
             self._due_index["double_face"] += 1
             holder = self._holder("double_face")
@@ -307,6 +314,7 @@ class Game:
             order = self._droid_cycle.pop()
             at = self._droid_times[self._due_index["droide"]]
             due.append((at, DroidOrder(holder.user_id, order, order)))
+            self._timeline.append((at, "droide", {"player": holder.name, "order": order}))
             self._due_index["droide"] += 1
             holder = self._holder("droide")
         holder = self._holder("voleur")
@@ -353,6 +361,7 @@ class Game:
         if self._puppet_id is None: raise GameError("La quête bonus n'est pas active.")
         self._puppet_orders[user_id] = self.orders_sent(user_id) + 1
         order = text.strip()
+        self._timeline.append((max(0.0, now - (self.started_at or now)), "marionnettiste", {"order": order}))
         return PuppetOrder(self._puppet_id, order, order)
 
     def steal_role(self, user_id: int, target_id: int, now: float) -> RoleStolen:
@@ -372,6 +381,7 @@ class Game:
             raise GameError("Le rôle a déjà été volé.")
         old_role, old_target = thief.role_id, thief.target_id
         victim_role, victim_target = victim.role_id, victim.target_id
+        self._timeline.append((max(0.0, now - (self.started_at or now)), "vol", {"thief": thief.name, "victim": victim.name, "role": victim_role}))
         thief_state = self._role_state.pop(user_id, {})
         victim_state = self._role_state.pop(target_id, {})
         thief.role_id, thief.target_id = victim_role, victim_target

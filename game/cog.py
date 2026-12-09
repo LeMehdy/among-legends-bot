@@ -12,7 +12,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from game.engine import Game, GameError, Phase, load_config
-from game.texts import EmbedSpec, Texts, event_spec, panel_spec, recap_spec, role_dm_spec, side_options, side_quest_dm_spec, vote_options
+from game.achievements import achievements_to_unlock, load_achievements
+from game.texts import EmbedSpec, Texts, achievements_unlocked_spec, event_spec, panel_spec, recap_spec, role_dm_spec, side_options, side_quest_dm_spec, spectator_live_spec, spectator_reveal_spec, vote_options
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGGER = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ class GameCog(commands.Cog):
         self.panel_view: PanelView | None = None
         self.started_at: dt.datetime | None = None
         self.dm_failures: list[int] = []
+        self.spectator_message = None
 
     def say(self, key, **fmt):
         """Formate un texte configuré."""
@@ -83,6 +85,35 @@ class GameCog(commands.Cog):
         full = len(self.game.players) == self.config.rules.player_count
         self.panel_view.configure(self.game.phase, full, bool(self.dm_failures))
         await self.panel_message.edit(embed=to_embed(panel_spec(self.game, self.texts, started, self.dm_failures)), view=self.panel_view)
+        await self.refresh_spectator()
+
+    async def refresh_spectator(self, cancelled=False):
+        if not getattr(self.bot.settings, "spectator_channel_id", None) or not self.game:
+            return
+        # Après une annulation ou les résultats, le message live est clos : ne pas en reposter un.
+        if not cancelled and (self.game.phase in (Phase.CANCELLED, Phase.RESULTS) and self.spectator_message is None):
+            return
+        if not cancelled and self.game.phase is Phase.CANCELLED:
+            return
+        try:
+            channel = self.bot.get_channel(self.bot.settings.spectator_channel_id)
+            if channel is None:
+                channel = await self.bot.fetch_channel(self.bot.settings.spectator_channel_id)
+            if cancelled:
+                spec = EmbedSpec("Partie annulée", self.texts.get("spectator_cancelled"), "cancelled", [])
+            else:
+                votes = len(self.game._votes) if self.game.phase is Phase.VOTE else 0
+                started = self.started_at.timestamp() if self.started_at else None
+                spec = spectator_live_spec(self.game, self.texts, started, votes)
+            embed = to_embed(spec)
+            if self.spectator_message is None:
+                self.spectator_message = await channel.send(embed=embed)
+            else:
+                await self.spectator_message.edit(embed=embed)
+            if cancelled:
+                self.spectator_message = None
+        except Exception:
+            LOGGER.exception("Could not update spectator channel")
 
     async def create_panel(self, interaction):
         """Publie le panneau permanent de la partie."""
@@ -90,6 +121,7 @@ class GameCog(commands.Cog):
         self.panel_view.configure(self.game.phase, len(self.game.players) == self.config.rules.player_count, False)
         await interaction.response.send_message(embed=to_embed(panel_spec(self.game, self.texts)), view=self.panel_view)
         self.panel_message = await interaction.original_response()
+        await self.refresh_spectator()
 
     @app_commands.command(name="partie", description="Ouvre un lobby Among Legends")
     @app_commands.guild_only()
@@ -163,6 +195,7 @@ class GameCog(commands.Cog):
         if cancel and self.game and self.game.phase not in (Phase.RESULTS, Phase.CANCELLED):
             self.game.cancel()
             await self.channel.send(self.say("announce_cancelled"))
+            await self.refresh_spectator(cancelled=True)
         if self.timer_loop.is_running():
             self.timer_loop.cancel()
         await self.refresh_panel()
@@ -241,14 +274,49 @@ class GameCog(commands.Cog):
         results = self.game.compute_results()
         await self.refresh_panel()
         saved = True
+        game_id = None
         try:
-            await self.bot.storage.record_game(self.game, results, interaction.guild_id, self.started_at, dt.datetime.now(dt.timezone.utc))
+            game_id = await self.bot.storage.record_game(self.game, results, interaction.guild_id, self.started_at, dt.datetime.now(dt.timezone.utc))
         except Exception:
             saved = False
             LOGGER.exception("Could not save game statistics")
         await self.channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
+        if saved:
+            try:
+                definitions = {item["id"]: item for item in load_achievements(ROOT / "config" / "achievements.yaml")}
+                unlocked = []
+                now = dt.datetime.now(dt.timezone.utc)
+                for rank, player in enumerate(results.ranking, 1):
+                    history = await self.bot.storage.recent_results(player.user_id, 50)
+                    found_total = await self.bot.storage.impostor_found_count(player.user_id)
+                    profile = await self.bot.storage.profile(player.user_id)
+                    ids = achievements_to_unlock(
+                        player, rank=rank, won=bool(self.game._won), history=history,
+                        impostor_found_total=found_total, games_played=profile.games if profile else 0)
+                    for achievement_id in ids:
+                        if await self.bot.storage.unlock_achievement(player.user_id, achievement_id, now, game_id):
+                            definition = definitions[achievement_id]
+                            unlocked.append((player.name, definition["emoji"], definition["nom"]))
+                if unlocked:
+                    await self.channel.send(embed=to_embed(achievements_unlocked_spec(unlocked, self.texts)))
+            except Exception:
+                LOGGER.exception("Could not evaluate or publish achievements")
+        await self.publish_spectator_results(results)
         if not saved:
             await interaction.followup.send(self.say("stats_failed"), ephemeral=True)
+
+    async def publish_spectator_results(self, results):
+        if not getattr(self.bot.settings, "spectator_channel_id", None):
+            return
+        try:
+            channel = self.bot.get_channel(self.bot.settings.spectator_channel_id)
+            if channel is None:
+                channel = await self.bot.fetch_channel(self.bot.settings.spectator_channel_id)
+            await channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
+            await channel.send(embed=to_embed(spectator_reveal_spec(self.game, results, self.config, self.texts)))
+            self.spectator_message = None
+        except Exception:
+            LOGGER.exception("Could not publish spectator results")
 
 
 class PanelView(discord.ui.View):

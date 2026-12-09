@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from .engine.results import RecentResult
 
 import aiosqlite
 
@@ -49,22 +50,6 @@ class GameSummary:
     ended_at: str
     won: bool
     players: list[tuple[int, str, str, str, int]]
-
-
-@dataclass(frozen=True)
-class RecentResult:
-    game_id: int
-    user_id: int
-    initial_role: str
-    final_role: str
-    target_id: int | None
-    objective_done: bool
-    unmasked: bool
-    correct_guesses: int
-    total: int
-    started_at: str
-    ended_at: str
-    won: bool
 
 
 MIGRATIONS = [
@@ -138,6 +123,10 @@ class Storage:
 
     async def current_season(self, now: datetime) -> Season:
         return await self._current_season(now)
+
+    async def season(self, season_id: int) -> Season | None:
+        row = await (await self._db.execute("SELECT * FROM seasons WHERE id=?", (season_id,))).fetchone()
+        return self._season(row) if row else None
 
     async def start_new_season(self, name: str, now: datetime) -> tuple[Season, list[LeaderboardEntry]]:
         stamp = _iso(now)
@@ -232,6 +221,14 @@ class Storage:
     async def recent_results(self, user_id: int, limit: int) -> list[RecentResult]:
         rows = await (await self._db.execute("SELECT gp.*,g.started_at,g.ended_at,g.won FROM game_players gp JOIN games g ON g.id=gp.game_id WHERE gp.user_id=? ORDER BY g.started_at DESC,g.id DESC LIMIT ?", (user_id, limit))).fetchall()
         return [RecentResult(r["game_id"], r["user_id"], r["initial_role"], r["final_role"], r["target_id"], bool(r["objective_done"]), bool(r["unmasked"]), r["correct_guesses"], r["total"], r["started_at"], r["ended_at"], bool(r["won"])) for r in rows]
+
+    async def impostor_found_count(self, user_id: int) -> int:
+        row = await (await self._db.execute("""SELECT COUNT(*) FROM votes v
+            JOIN game_players voter ON voter.game_id=v.game_id AND voter.user_id=v.voter_id
+            JOIN game_players target ON target.game_id=v.game_id AND target.user_id=v.target_id
+            WHERE v.voter_id=? AND v.correct=1 AND voter.initial_role!='imposteur' AND voter.final_role!='imposteur'
+            AND (target.initial_role='imposteur' OR target.final_role='imposteur')""", (user_id,))).fetchone()
+        return int(row[0])
 
     async def unlock_achievement(self, user_id: int, achievement_id: str, now: datetime, game_id: int | None = None) -> bool:
         cur = await self._db.execute("INSERT OR IGNORE INTO achievements VALUES(?,?,?,?)", (user_id, achievement_id, game_id, _iso(now)))

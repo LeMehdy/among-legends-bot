@@ -150,6 +150,15 @@ async def test_history_recent_results_and_achievements(storage):
     assert await storage.achievements_of(1) == [("first", T0.isoformat(), recent[0].game_id)]
 
 
+async def test_impostor_found_count(storage):
+    _, _, gid = await play(storage)
+    await storage._db.execute("UPDATE game_players SET initial_role='imposteur' WHERE game_id=? AND user_id=5", (gid,))
+    await storage._db.execute("UPDATE votes SET guessed_role='imposteur',correct=1 WHERE game_id=? AND voter_id=1 AND target_id=5", (gid,))
+    await storage._db.commit()
+    assert await storage.impostor_found_count(1) == 1
+    assert await storage.impostor_found_count(5) == 0
+
+
 async def test_v1_database_migrates_to_v2(tmp_path):
     import aiosqlite
     from game.storage import MIGRATIONS

@@ -29,6 +29,13 @@ def test_invalid_guild_id():
         load_settings({"DISCORD_TOKEN": "abc", "GUILD_ID": "pas-un-nombre"})
 
 
+def test_spectator_channel_optional_and_validated():
+    assert load_settings({"DISCORD_TOKEN": "abc"}).spectator_channel_id is None
+    assert load_settings({"DISCORD_TOKEN": "abc", "SPECTATOR_CHANNEL_ID": "456"}).spectator_channel_id == 456
+    with pytest.raises(SettingsError):
+        load_settings({"DISCORD_TOKEN": "abc", "SPECTATOR_CHANNEL_ID": "salon"})
+
+
 async def test_extensions_import():
     import importlib
 

@@ -70,6 +70,87 @@ def panel_spec(game, texts: Texts, started_at_unix=None, dm_failures=()) -> Embe
     return EmbedSpec(title, description, PHASE_COLORS[phase], fields, texts.get("panel_host", host=host))
 
 
+def leaderboard_spec(season, entries, texts: Texts) -> EmbedSpec:
+    title = texts.get("stats_leaderboard_title", season=season.name)
+    body = "\n".join(f"{i}. {e.name} — {e.points} pts · {e.games} parties · {e.wins} victoires" for i, e in enumerate(entries, 1))
+    return EmbedSpec(title, body or texts.get("stats_none"), "results", [])
+
+
+def profile_spec(profile, roles, achievement_count: int, texts: Texts, all_seasons=False) -> EmbedSpec:
+    if profile is None:
+        return EmbedSpec(texts.get("stats_profile_title"), texts.get("stats_none"), "results", [])
+    roles_text = ", ".join(f"{roles.get(k, k)} ({v})" for k, v in sorted(profile.roles_played.items())) or "—"
+    fields = [
+        (texts.get("stats_games"), str(profile.games), True), (texts.get("stats_wins"), f"{profile.wins} ({profile.wins/profile.games:.0%})", True),
+        (texts.get("stats_points"), str(profile.points), True), (texts.get("stats_average"), f"{profile.avg_points:.2f}", True),
+        (texts.get("stats_best"), str(profile.best_game_points), True), (texts.get("stats_objectives"), f"{profile.objectives_done}/{profile.games} ({profile.objectives_done/profile.games:.0%})", True),
+        (texts.get("stats_unmasked"), str(profile.times_unmasked), True), (texts.get("stats_accuracy"), f"{profile.guess_accuracy:.0%}", True),
+        (texts.get("stats_roles"), roles_text, False), (texts.get("stats_achievements"), str(achievement_count), True),
+    ]
+    suffix = " · " + texts.get("stats_all_seasons") if all_seasons else ""
+    return EmbedSpec(texts.get("stats_profile_title") + suffix, profile.name, "results", fields)
+
+
+def history_spec(games, roles, texts: Texts) -> EmbedSpec:
+    fields = []
+    for game in games[:10]:
+        import datetime as dt
+        stamp = int(dt.datetime.fromisoformat(game.started_at).timestamp())
+        verdict = texts.get("stats_victory") if game.won else texts.get("stats_defeat")
+        players = []
+        for _, name, initial, final, points in game.players:
+            role = roles.get(initial, initial)
+            if final != initial: role += texts.get("stats_role_arrow") + roles.get(final, final)
+            players.append(texts.get("stats_history_player", player=name, role=role, points=points))
+        fields.append((texts.get("stats_history_header", date=f"<t:{stamp}:d>", result=verdict), "\n".join(players), False))
+    return EmbedSpec(texts.get("stats_history_title"), "" if fields else texts.get("stats_none"), "results", fields)
+
+
+def achievements_spec(definitions, unlocked, texts: Texts) -> EmbedSpec:
+    unlocked = {key: when for key, when, *_ in unlocked}
+    import datetime as dt
+    lines = []
+    for item in definitions:
+        if item["id"] in unlocked:
+            when = int(dt.datetime.fromisoformat(unlocked[item["id"]]).timestamp())
+            lines.append(f"✅ {item['emoji']} **{item['name']}** — <t:{when}:d>")
+        else:
+            lines.append(f"🔒 {item['emoji']} **{item['name']}** — {item['description']}")
+    return EmbedSpec(texts.get("stats_achievements_title"), "\n".join(lines) or texts.get("stats_none"), "results", [])
+
+
+def achievements_unlocked_spec(items, texts: Texts) -> EmbedSpec:
+    body = "\n".join(f"{player} : {emoji} {name}" for player, emoji, name in items)
+    return EmbedSpec("Succès débloqués", body or texts.get("stats_none"), "results", [])
+
+
+def season_spec(season, texts: Texts) -> EmbedSpec:
+    return EmbedSpec(season.name, texts.get("stats_season_started", date=season.started_at[:10]), "results", [])
+
+
+def spectator_live_spec(game, texts: Texts, started_at_unix, votes_done: int) -> EmbedSpec:
+    phase = texts.get("phase_" + game.phase.name.lower())
+    description = f"{phase} · <t:{int(started_at_unix)}:R>" if started_at_unix else phase
+    if game.phase.name == "VOTE":
+        description += "\n" + texts.get("spectator_votes", done=votes_done, total=len(game.players))
+    return EmbedSpec(texts.get("spectator_live_title"), description, "lobby", [(texts.get("spectator_players"), "\n".join(p.name for p in game.players) or "—", False)])
+
+
+def spectator_reveal_spec(game, results, config, texts: Texts) -> EmbedSpec:
+    roles = [f"{p.name} : {game.role_of(p.user_id).name}" + (f" (Juliette : {game.player(p.target_id).name})" if p.role_id == "romeo" and p.target_id else "") for p in game.players]
+    entries = []
+    for seconds, kind, data in game.timeline():
+        mm, ss = divmod(int(seconds), 60)
+        if kind == "droide": line = texts.get("spectator_droid", player=data["player"], order=data["order"])
+        elif kind == "double_face": line = texts.get("spectator_double", allegiance=data["allegiance"])
+        elif kind == "vol": line = texts.get("spectator_steal", thief=data["thief"], victim=data["victim"], role=config.roles[data["role"]].name)
+        else: line = texts.get("spectator_puppet", order=data["order"])
+        entries.append(f"{mm:02}:{ss:02} · {line}")
+    content = "\n".join([texts.get("spectator_roles_header"), *roles, "", texts.get("spectator_timeline_header"), *(entries or [texts.get("spectator_no_events")])])
+    content = _truncate(content, 4000)
+    return EmbedSpec(texts.get("spectator_reveal_title"), content, "results", [])
+
+
 def role_dm_spec(game, user_id: int, config, texts: Texts) -> EmbedSpec:
     player = game.player(user_id)
     role = game.role_of(user_id)
