@@ -21,7 +21,7 @@ def finished_game():
     game._puppeteer_id = game._puppet_id = None
     for i in range(1, 6): game.submit_vote(i, {j: "imposteur" for j in range(1, 6) if j != i}, 0)
     for i in range(1, 6):
-        if game.player(i).role_id not in CONFIG.scoring.auto_objectives: game.declare_objective(i, True)
+        game.declare_objective(i, True)
     game.set_match_result(True); game.show_results()
     return game, game.compute_results()
 
@@ -32,7 +32,7 @@ def test_role_dm_shows_real_target_name_only_for_target_roles():
     for i, name in enumerate(["Alice", "Bob", "Chloé", "Dan", "Eve"], 1):
         game.join(i, name)
     game.assign_roles(random.Random(4))
-    roles = {1: ("romeo", 3), 2: ("super_heros", None), 3: ("serpentin", None), 4: ("imposteur", None), 5: ("droide", None)}
+    roles = {1: ("romeo", 3), 2: ("pacifiste", None), 3: ("serpentin", None), 4: ("imposteur", None), 5: ("droide", None)}
     for uid, (role, target) in roles.items():
         game.player(uid).role_id, game.player(uid).target_id = role, target
     romeo = role_dm_text(game, 1, CONFIG, texts)
@@ -167,8 +167,9 @@ def test_panel_indicators_timestamp_dm_failures_and_never_leaks_roles_or_votes()
     game._objectives = {game.players[0].user_id: False}
     game.players[-1].role_id = "escroc"
     body = panel_spec(game, texts).fields[0][1]
-    # Débat : seulement l'indicateur d'objectif (déclaré ✅ même si raté, attente ⏳, automatique 🤖)
-    assert "J1 — 📝 ✅" in body and "J2 — 📝 ⏳" in body and "J5 — 📝 🤖" in body
+    # Débat : seulement l'indicateur d'objectif (déclaré ✅ même si raté, attente ⏳), Escroc compris :
+    # pas d'indicateur spécial qui trahirait un rôle à objectif automatique.
+    assert "J1 — 📝 ✅" in body and "J2 — 📝 ⏳" in body and "J5 — 📝 ⏳" in body and "🤖" not in body
     assert "🗳️" not in body
     assert "Raté" not in body and all(role_id not in body for role_id in CONFIG.roles)
     game.phase = Phase.VOTE
@@ -310,3 +311,20 @@ def test_spectator_reveal_accusation_and_curse_timeline():
     results = finished_game()[1]
     rendered = spectator_reveal_spec(game,results,CONFIG,texts).description
     assert "Bob" in rendered and "Alice" in rendered and "Aller simple" in rendered
+
+
+def test_votes_spec_reveals_every_vote_with_right_or_wrong_mark():
+    from game.texts import votes_spec
+    texts = Texts.load(ROOT / "config" / "mj.yaml")
+    game, _ = finished_game()
+    spec = votes_spec(game, CONFIG, texts)
+    assert spec.title == texts.get("votes_title") and len(spec.fields) == 5
+    by_voter = {name: value for name, value, _ in spec.fields}
+    for voter in game.players:
+        lines = by_voter[voter.name].split("\n")
+        assert len(lines) == 4  # un choix par autre joueur
+        for target in game.players:
+            if target.user_id == voter.user_id:
+                continue
+            right = target.role_id == "imposteur" or target.initial_role_id == "imposteur"
+            assert f"{'✅' if right else '❌'} {target.name} → Imposteur" in lines

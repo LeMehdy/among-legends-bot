@@ -160,11 +160,11 @@ def test_transitions_and_invalid_transitions(config):
     with pytest.raises(GameError):
         game.show_results()
     game.start_vote()
+    game._puppeteer_id = game._puppet_id = None  # le tirage dépend de la liste des rôles
     for voter in range(1, 6):
         game.submit_vote(voter, {target: "serpentin" for target in range(1, 6) if target != voter}, side_guess=0)
     for player in game.players:
-        if player.role_id not in game.config.scoring.auto_objectives:
-            game.declare_objective(player.user_id, True)
+        game.declare_objective(player.user_id, True)
     game.set_match_result(True)
     game.show_results()
     assert game.phase is Phase.RESULTS

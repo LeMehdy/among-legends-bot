@@ -9,7 +9,7 @@ achievements:
   - {id: fantome, emoji: "👻", nom: Fantôme, name: Fantôme, description: Ne te fais jamais trouver dans une partie.}
   - {id: grille, emoji: "🧱", nom: Grillé, name: Grillé, description: Fais-toi démasquer trois parties de suite.}
   - {id: amour_eternel, emoji: "💘", nom: Amour éternel, name: Amour éternel, description: Remplis l'objectif de Roméo.}
-  - {id: heros_de_la_faille, emoji: "🦸", nom: Héros de la Faille, name: Héros de la Faille, description: Remplis l'objectif de Super-héros.}
+  - {id: colombe, emoji: "🕊️", nom: Colombe, name: Colombe, description: Remplis l'objectif de Pacifiste.}
   - {id: bon_petit_robot, emoji: "🤖", nom: Bon petit robot, name: Bon petit robot, description: Remplis l'objectif de Droïde.}
   - {id: main_dans_le_sac, emoji: "🕵️", nom: Main dans le sac, name: Main dans le sac, description: Vole un rôle et remplis l'objectif volé.}
   - {id: serie, emoji: "🔥", nom: Série, name: Série, description: Remplis trois objectifs de suite.}

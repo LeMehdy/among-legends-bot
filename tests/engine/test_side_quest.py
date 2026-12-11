@@ -61,7 +61,7 @@ def test_side_quest_score_lines_and_order_threshold():
         side = None if uid == 1 else 3 if uid == 2 else 2
         g.submit_vote(uid, rows, side_guess=side)
     for uid in range(1, 6):
-        if g.player(uid).role_id not in g.config.scoring.auto_objectives: g.declare_objective(uid, False)
+        g.declare_objective(uid, False)
     g.set_match_result(True); g.show_results()
     result = {p.user_id: p for p in g.compute_results().players}
     assert "side_puppet_found" not in {x.reason_key for x in result[2].lines}
@@ -77,7 +77,7 @@ def test_side_quest_score_lines_and_order_threshold():
         rows = {j: "imposteur" for j in range(1, 6) if j != uid}
         h.submit_vote(uid, rows, side_guess=None if uid == 1 else 1 if uid == 2 else 0)
     for uid in range(1, 6):
-            if h.player(uid).role_id not in h.config.scoring.auto_objectives: h.declare_objective(uid, False)
+            h.declare_objective(uid, False)
     h.set_match_result(True); h.show_results()
     hidden = next(p for p in h.compute_results().players if p.user_id == 1)
     assert "side_puppeteer_hidden" not in {x.reason_key for x in hidden.lines}
@@ -89,8 +89,7 @@ def _finish(g, side_for, declare=False):
     for uid in range(1, 6):
         g.submit_vote(uid, {j: "imposteur" for j in range(1, 6) if j != uid}, side_guess=side_for(uid))
     for uid in range(1, 6):
-        if g.player(uid).role_id not in g.config.scoring.auto_objectives:
-            g.declare_objective(uid, declare)
+        g.declare_objective(uid, declare)
     g.set_match_result(True); g.show_results()
     return {p.user_id: {l.reason_key: l.points for l in p.lines} for p in g.compute_results().players}
 

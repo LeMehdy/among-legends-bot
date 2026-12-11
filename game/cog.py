@@ -13,7 +13,7 @@ from discord.ext import commands, tasks
 
 from game.engine import Game, GameError, Phase, load_config
 from game.achievements import achievements_to_unlock, load_achievements
-from game.texts import EmbedSpec, Texts, achievements_unlocked_spec, event_spec, panel_spec, recap_spec, role_dm_spec, side_options, side_quest_dm_spec, spectator_live_spec, spectator_reveal_spec, vote_options
+from game.texts import EmbedSpec, Texts, achievements_unlocked_spec, event_spec, panel_spec, recap_spec, role_dm_spec, side_options, side_quest_dm_spec, spectator_live_spec, spectator_reveal_spec, vote_options, votes_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGGER = logging.getLogger(__name__)
@@ -284,6 +284,7 @@ class GameCog(commands.Cog):
             saved = False
             LOGGER.exception("Could not save game statistics")
         await self.channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
+        await self.channel.send(embed=to_embed(votes_spec(self.game, self.config, self.texts)))
         if saved:
             try:
                 definitions = {item["id"]: item for item in load_achievements(ROOT / "config" / "achievements.yaml")}
@@ -316,6 +317,7 @@ class GameCog(commands.Cog):
             if channel is None:
                 channel = await self.bot.fetch_channel(self.bot.settings.spectator_channel_id)
             await channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
+            await channel.send(embed=to_embed(votes_spec(self.game, self.config, self.texts)))
             await channel.send(embed=to_embed(spectator_reveal_spec(self.game, results, self.config, self.texts)))
             self.spectator_message = None
         except Exception:

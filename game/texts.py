@@ -53,7 +53,7 @@ def panel_spec(game, texts: Texts, started_at_unix=None, dm_failures=()) -> Embe
     indicators = []
     for player in game.players:
         if phase in ("DEBATE", "VOTE"):
-            objective = "🤖" if player.role_id in game.config.scoring.auto_objectives else "✅" if player.user_id in game._objectives else "⏳"
+            objective = "✅" if player.user_id in game._objectives else "⏳"
             indicator = f"📝 {objective}"
             if phase == "VOTE":
                 indicator += "  🗳️ " + ("✅" if player.user_id in game._votes else "⏳")
@@ -219,6 +219,24 @@ def recap_spec(game, results, config, texts: Texts) -> EmbedSpec:
         budget -= len(name) + len(value)
     spec.fields = bounded
     return spec
+
+
+def votes_spec(game, config, texts: Texts) -> EmbedSpec:
+    """Tous les votes, révélés à la fin : votant -> rôle deviné pour chaque joueur."""
+    votes = game.votes()
+    fields = []
+    for voter in game.players:
+        guesses = votes.get(voter.user_id, {})
+        lines = []
+        for target in game.players:
+            role = guesses.get(target.user_id)
+            if role is None:
+                continue
+            right = role in (target.initial_role_id, target.role_id)
+            lines.append(texts.get("votes_line", target=target.name, role=config.roles[role].name, mark="✅" if right else "❌"))
+        if lines:
+            fields.append((_truncate(voter.name, 256), _truncate("\n".join(lines), 1024), True))
+    return EmbedSpec(texts.get("votes_title"), "", "results", fields[:25])
 
 
 def _truncate(value: str, limit: int) -> str:

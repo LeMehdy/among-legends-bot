@@ -37,7 +37,7 @@ roles:
     name: Super-héros
     objective: Gagne la partie en finissant premier de ton équipe en dégâts, kills et assists. Attention, une défaite te coûte des points.
     target: none
-    enabled: true
+    enabled: false
     mj_intro: Tu es le Super-héros. Tu portes l'équipe sur ton dos, comme un vrai main Yasuo… sauf que toi, tu dois gagner.
   romeo:
     name: Roméo
@@ -47,16 +47,16 @@ roles:
     mj_intro: Tu es Roméo. Ta Juliette ne le sait pas, mais ton destin est lié au sien. Shakespeare n'avait pas prévu la Faille.
   escroc:
     name: Escroc
-    objective: "Fais-toi passer pour l'Imposteur. Si au moins 2 joueurs votent « Imposteur » contre toi, tu gagnes 3 points, puis +1 par vote en plus."
+    objective: "Fais-toi passer pour l'Imposteur. Si au moins 2 joueurs votent « Imposteur » contre toi, tu gagnes 2 points, puis +1 par vote en plus."
     target: none
     enabled: true
     mj_intro: "Tu es l'Escroc. Ton but, c'est que tout le monde te prenne pour l'Imposteur. Joue suspect, mais pas trop."
   pacifiste:
     name: Pacifiste
-    objective: Gagne la partie avec 0 kill, le plus d'assists de ton équipe et le moins de morts de ton équipe.
+    objective: Gagne la partie avec 3 kills maximum, le plus d'assists de ton équipe et le moins de morts de ton équipe.
     target: none
     enabled: true
-    mj_intro: Tu es le Pacifiste. Tu ne tues personne, tu ne meurs jamais, et pourtant tu es partout. Gandhi en support.
+    mj_intro: Tu es le Pacifiste. Tu ne tues (presque) personne, tu ne meurs jamais, et pourtant tu es partout. Gandhi en support.
   voleur:
     name: Voleur
     objective: Pendant les 15 premières minutes, tu peux voler le rôle d'un autre joueur (une seule fois). Tu prends alors son objectif.
@@ -170,18 +170,17 @@ scoring:
     puppet_finds_puppeteer: 2
     puppeteer_hidden: 2
     puppeteer_min_orders: 2
-  objective_points: {default: 3, droide: 4, serpentin: 4, super_heros: 5, pacifiste: 5}
-  correct_guess: {default: 1, imposteur: 2}
+  objective_points: {default: 2, droide: 3, serpentin: 3, pacifiste: 3}
+  correct_guess: {default: 2, imposteur: 3}
   found_penalty: -1
   undetected_bonus:
     roles: [imposteur]
     points: 2
-  loss_penalty:
-    super_heros: -1
+  loss_penalty: {}
   auto_objectives:
     imposteur: team_lost
     escroc: imposteur_votes
-  escroc_votes: {min_votes: 2, base: 3, per_extra: 1}
+  escroc_votes: {min_votes: 2, base: 2, per_extra: 1}
   messages:
     objective_success: Objectif rempli
     objective_failed: Objectif raté

@@ -34,7 +34,7 @@ def test_achievement_catalog_has_expected_french_definitions():
     ("fantome", dict(player=dict(found_by=0)), dict(player=dict(found_by=1))),
     ("grille", dict(history=[recent(unmasked=True)] * 3), dict(history=[recent(unmasked=True)] * 2 + [recent()])),
     ("amour_eternel", dict(player=dict(final_role_id="romeo", objective_done=True)), dict(player=dict(final_role_id="romeo", objective_done=False))),
-    ("heros_de_la_faille", dict(player=dict(final_role_id="super_heros", objective_done=True)), dict(player=dict(final_role_id="super_heros", objective_done=False))),
+    ("colombe", dict(player=dict(final_role_id="pacifiste", objective_done=True)), dict(player=dict(final_role_id="pacifiste", objective_done=False))),
     ("bon_petit_robot", dict(player=dict(final_role_id="droide", objective_done=True)), dict(player=dict(final_role_id="droide", objective_done=False))),
     ("main_dans_le_sac", dict(player=dict(initial_role_id="voleur", final_role_id="droide", objective_done=True)), dict(player=dict(initial_role_id="voleur", final_role_id="voleur", objective_done=True))),
     ("serie", dict(history=[recent(objective_done=True)] * 3), dict(history=[recent(objective_done=True)] * 2 + [recent()])),

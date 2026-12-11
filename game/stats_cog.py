@@ -22,6 +22,7 @@ class StatsCog(commands.Cog):
         self.roles = {k: v.name for k, v in role_config.roles.items()}
         self.roles["vole"] = role_config.timers.voleur.victim_role_name
         self.roles["maudit"] = role_config.timers.voleur.cursed_role_name
+        self.roles.setdefault("super_heros", "Super-héros")  # rôle retiré, présent dans l'historique
         self.achievements = load_achievements(ROOT / "config" / "achievements.yaml")
 
     def send(self, spec):

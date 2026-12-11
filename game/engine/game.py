@@ -187,13 +187,12 @@ class Game:
     def declare_objective(self, user_id: int, done: bool) -> None:
         if self.phase not in (Phase.DEBATE, Phase.VOTE) or type(done) is not bool:
             raise GameError("Les objectifs se déclarent pendant le débat ou le vote.")
-        player = self.player(user_id)
-        if player.role_id in self.config.scoring.auto_objectives:
-            raise GameError("Cet objectif est calculé automatiquement.")
+        # Les rôles à objectif automatique déclarent aussi, pour ne pas se trahir ; leur réponse est ignorée.
+        self.player(user_id)
         self._objectives[user_id] = done
 
     def missing_declarations(self) -> list[int]:
-        return [p.user_id for p in self.players if p.role_id not in self.config.scoring.auto_objectives and p.user_id not in self._objectives]
+        return [p.user_id for p in self.players if p.user_id not in self._objectives]
 
     def submit_vote(self, voter_id: int, guesses: dict[int, str], side_guess: int | None = None) -> None:
         if self.phase is not Phase.VOTE:

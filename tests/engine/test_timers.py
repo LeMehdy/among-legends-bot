@@ -158,7 +158,8 @@ def test_detective_and_pacifiste_config():
     assert v.victim_role_name == "D\u00e9tective"
     assert (v.accuse_end_minute, v.wrong_accusation_points, v.curse_broken_points, v.curse_offer_count) == (30, -1, -2, 5)
     assert len(v.curses) == 6 and v.cursed_role_name == "Maudit"
-    assert CONFIG.roles["pacifiste"].enabled and CONFIG.scoring.objective_points["pacifiste"] == 5
+    assert CONFIG.roles["pacifiste"].enabled and CONFIG.scoring.objective_points["pacifiste"] == 3
+    assert "3 kills maximum" in CONFIG.roles["pacifiste"].objective
     for key in ("wrong_accusation", "curse_kept", "curse_broken"): assert CONFIG.scoring.messages[key]
 
 

@@ -152,6 +152,8 @@ texts:
   recap_no_puppet: "Pas de marionnette cette partie."
   recap_player: "\n**{player}** : {initial} → {final} (cible : {target})"
   score_line: "• {text} : **{points}** pts"
+  votes_title: "🗳️ Les votes de chacun"
+  votes_line: "{mark} {target} → {role}"
   ranking_title: "\n🏆 **Classement**"
   rank_line: "{medal} {player} — **{points}** pts"
 

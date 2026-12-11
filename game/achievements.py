@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 ACHIEVEMENT_IDS = frozenset({
     "premiere_partie", "habitue", "veteran", "crime_parfait", "escroc_royal", "detective", "flair", "fantome",
-    "grille", "amour_eternel", "heros_de_la_faille", "bon_petit_robot", "main_dans_le_sac", "serie", "bilan_negatif", "mvp",
+    "grille", "amour_eternel", "colombe", "bon_petit_robot", "main_dans_le_sac", "serie", "bilan_negatif", "mvp",
 })
 
 
@@ -38,7 +38,7 @@ def achievements_to_unlock(result, *, rank: int, won: bool, history: list[Recent
     if result.found_by == 0: ids.add("fantome")
     if len(history) >= 3 and all(item.unmasked for item in history[:3]): ids.add("grille")
     if result.final_role_id == "romeo" and result.objective_done: ids.add("amour_eternel")
-    if result.final_role_id == "super_heros" and result.objective_done: ids.add("heros_de_la_faille")
+    if result.final_role_id == "pacifiste" and result.objective_done: ids.add("colombe")
     if result.final_role_id == "droide" and result.objective_done: ids.add("bon_petit_robot")
     if result.initial_role_id == "voleur" and result.final_role_id != "voleur" and result.objective_done: ids.add("main_dans_le_sac")
     if len(history) >= 3 and all(item.objective_done for item in history[:3]): ids.add("serie")
