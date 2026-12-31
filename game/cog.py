@@ -268,7 +268,10 @@ class GameCog(commands.Cog):
 
     async def publish_results(self, interaction):
         """Calcule, sauvegarde et publie le récapitulatif."""
+        riot = self.bot.get_cog("RiotCog")
         try:
+            if riot:
+                riot.apply_verdicts(self.game)
             self.game.show_results()
         except GameError as error:
             await self.error(interaction, self.say("missing", error=error))
@@ -285,6 +288,8 @@ class GameCog(commands.Cog):
             LOGGER.exception("Could not save game statistics")
         await self.channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
         await self.channel.send(embed=to_embed(votes_spec(self.game, self.config, self.texts)))
+        if riot and (verified := riot.recap_embed(self.game)):
+            await self.channel.send(embed=verified)
         if saved:
             try:
                 definitions = {item["id"]: item for item in load_achievements(ROOT / "config" / "achievements.yaml")}

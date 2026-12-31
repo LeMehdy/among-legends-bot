@@ -20,7 +20,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["core", "game", "music"]
+packages = ["core", "game", "music", "riot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

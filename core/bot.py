@@ -17,6 +17,7 @@ EXTENSIONS: tuple[str, ...] = (
     "game.cog",
     "game.stats_cog",
     "music.cog",
+    "riot.cog",
 )
 
 

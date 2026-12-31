@@ -1,0 +1,35 @@
+# Vérification des missions avec l'API de Riot.
+
+# Ordres du Droïde que les données de match peuvent démentir.
+# La clé doit être le texte exact de l'ordre dans roles.yaml. Un ordre absent d'ici reste sur déclaration.
+order_checks:
+  Prends un kill ou un assist dans les 3 prochaines minutes.:
+    type: takedown
+    minutes: 3
+
+# Textes du module. Les {mots_entre_accolades} sont remplacés automatiquement.
+texts:
+  tag_saved: "✅ Ton tag LoL est enregistré : **{tag}**."
+  tag_saved_unchecked: "✅ Tag enregistré : **{tag}**. Je n'ai pas pu vérifier auprès de Riot qu'il existe, relis-le bien."
+  tag_invalid: "Écris ton tag complet, comme dans le client LoL : **Pseudo#TAG** (exemple : Faker#KR1)."
+  tag_unknown: "Riot ne connaît pas **{tag}**. Vérifie le pseudo et ce qui suit le #."
+  tag_taken: "**{tag}** est déjà enregistré par un autre joueur."
+  tag_current: "Ton tag LoL : **{tag}**."
+  tag_none: "Tu n'as pas encore de tag. Utilise `/tag definir`."
+  tag_removed: "Ton tag LoL est effacé."
+  reminder: "🔎 Pour que je vérifie vos missions tout seul, il manque le tag LoL de : {players}. Utilisez `/tag definir`."
+  key_refused: "⚠️ Riot refuse ma clé API (expirée ou invalide). Pas de vérification cette fois : l'hôte indique le résultat et chacun déclare son objectif."
+  not_found: "🔎 Je n'ai pas trouvé votre partie chez Riot (les parties personnalisées n'y figurent pas). L'hôte indique le résultat et chacun déclare son objectif."
+  found: "🔎 Partie retrouvée chez Riot : **{result}**. Les missions vérifiables sont contrôlées, le verdict tombera avec les résultats. Déclarez quand même votre objectif (📝), pour ne trahir personne."
+  win: "victoire"
+  loss: "défaite"
+  dm_title: "🔎 Vérification de ta mission"
+  dm_done: "✅ Mission remplie, d'après Riot.\n{detail}"
+  dm_failed: "❌ Mission ratée, d'après Riot.\n{detail}"
+  dm_unknown: "Je ne peux pas vérifier ta mission : ta déclaration (📝) comptera.\n{detail}"
+  recap_title: "🔎 Missions vérifiées"
+  recap_done: "✅ Remplie : {detail}"
+  recap_failed: "❌ Ratée : {detail}"
+  recap_unknown: "📝 Sur déclaration : {detail}"
+  recap_lied: "Avait déclaré le contraire !"
+  overridden: "L'hôte a indiqué un résultat différent de celui de Riot : les déclarations des joueurs ont été gardées."
