@@ -266,8 +266,8 @@ def parse_config(data: dict) -> GameConfig:
     base = positive_int(escroc_votes, "base", "scoring.escroc_votes")
     per_extra = nonnegative_int(escroc_votes, "per_extra", "scoring.escroc_votes")
     escroc_votes = {"min_votes": min_votes, "base": base, "per_extra": per_extra}
-    messages_raw = _mapping(_required(raw_scoring, "messages", "scoring"), "scoring.messages")
-    message_keys = ("objective_success", "objective_failed", "correct_guess", "found_penalty", "escroc_votes", "undetected_bonus", "loss_penalty", "wrong_accusation", "curse_kept", "curse_broken")
+    messages_raw = {"objective_undeclared": "Objectif non déclaré", **_mapping(_required(raw_scoring, "messages", "scoring"), "scoring.messages")}
+    message_keys = ("objective_success", "objective_failed", "objective_undeclared", "correct_guess", "found_penalty", "escroc_votes", "undetected_bonus", "loss_penalty", "wrong_accusation", "curse_kept", "curse_broken")
     if any(not isinstance(messages_raw.get(k), str) or not messages_raw[k].strip() for k in message_keys):
         raise ConfigError("scoring.messages doit fournir un texte non vide pour chaque ligne.")
     sqs = _mapping(_required(raw_scoring, "side_quest", "scoring"), "scoring.side_quest")

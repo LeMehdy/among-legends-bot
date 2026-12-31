@@ -184,6 +184,7 @@ scoring:
   messages:
     objective_success: Objectif rempli
     objective_failed: Objectif raté
+    objective_undeclared: Objectif non déclaré
     correct_guess: Rôles bien devinés
     found_penalty: Rôle trouvé par d'autres joueurs
     escroc_votes: Votes « Imposteur » reçus
