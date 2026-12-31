@@ -52,7 +52,7 @@ function notify(message) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     // Écran caché : la notification ne montre rien, au cas où l'écran est partagé.
-    const note = new Notification(hidden ? "Nouveau message" : message.title, { body: hidden ? "Il est lu dans ton casque." : message.text, icon: "/static/icon.svg" });
+    const note = new Notification(hidden ? "Nouveau message" : message.title, { body: hidden ? "Il est lu dans ton casque." : message.text, icon: "/static/art/icon.png" });
     note.onclick = () => { window.focus(); note.close(); };
   } catch { /* certains téléphones n'acceptent pas les notifications d'une page ouverte */ }
 }

@@ -1,16 +1,19 @@
 /* Le style du site tient dans ces variables : c'est le premier fichier à changer pour un nouveau look. */
+@font-face { font-family: Fredoka; src: url(fonts/fredoka.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
 :root {
-  color-scheme: dark;
-  --bg: #14171d;
-  --panel: #1d222b;
-  --line: #353d4b;
-  --text: #eef1f6;
-  --muted: #a9b3c3;
-  --accent: #7ea6ff;
-  --on-accent: #0c1220;
-  --good: #7fd6a4;
-  --bad: #ff9a92;
-  --radius: 10px;
-  --font: system-ui, "Segoe UI", sans-serif;
+  color-scheme: light;
+  --ink: #2b1052;
+  --bg: #3a1a86;
+  --bg-top: #5b21c9;
+  --panel: #fff;
+  --line: #cbb8ee;
+  --accent: #5b21c9;
+  --radius: 28px;
+  --font: Fredoka, "Trebuchet MS", system-ui, sans-serif;
   --font-title: var(--font);
+  /* Texte posé directement sur le fond violet ; les panneaux blancs ont leurs propres couleurs dans site.css. */
+  --text: #fff;
+  --muted: #dccffa;
+  --good: #b9f76a;
+  --bad: #ffc0b8;
 }

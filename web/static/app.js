@@ -1,5 +1,6 @@
 // Affiche ce que le serveur décrit. Aucune règle de jeu ici : un nouveau jeu n'a pas besoin de toucher à ce fichier.
 import * as alerts from "./alerts.js";
+import { GAMES } from "./games.js";
 
 const $ = id => document.getElementById(id);
 let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {};
@@ -18,6 +19,22 @@ function el(tag, props = {}, ...children) {
 }
 const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
 const tone = n => n > 0 ? "good" : n < 0 ? "bad" : "muted";
+
+// Un chien par joueur : toujours le même pour un pseudo, sauf s'il est déjà pris dans la liste.
+const DOGS = 5;
+function dogs(names) {
+  const taken = new Set(), given = new Map();
+  for (const name of names) {
+    let dog = [...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % DOGS;
+    for (let i = 0; i < DOGS && taken.has(dog); i++) dog = (dog + 1) % DOGS;
+    taken.add(dog); given.set(name, dog);
+    if (taken.size === DOGS) taken.clear();
+  }
+  return name => el("img", { class: `dog d${given.get(name)}`, src: `/static/art/dog${given.get(name)}.png`, alt: "" });
+}
+const logo = () => el("img", { class: "logo", src: "/static/art/logo.png", alt: "DOGaming", width: 1369, height: 286 });
+// Le bloc de la voix vit dans la page du salon ; il est rangé ici avant d'effacer la page.
+function clear(...content) { $("offline").before($("sound")); $("main").replaceChildren(...content); }
 
 function fail(message) { $("error").textContent = message || ""; $("error").hidden = !message; }
 
@@ -62,51 +79,73 @@ function drawLogin(signup = false) {
     await api(signup ? "/api/signup" : "/api/login", data);
     await start();
   });
-  $("main").replaceChildren(el("div", { class: "narrow" },
+  clear(el("div", { class: "hero login" }, logo(), el("div", { class: "panel" },
     el("h1", {}, signup ? "Créer ton compte" : "Se connecter"),
     el("form", { onsubmit: send },
       el("label", {}, "Pseudo", el("input", { name: "name", required: true, maxlength: 20, autocomplete: "username" })),
       el("label", {}, signup ? "Mot de passe (8 caractères minimum)" : "Mot de passe", el("input", { name: "password", type: "password", required: true, minlength: signup ? 8 : null, maxlength: 200, autocomplete: signup ? "new-password" : "current-password" })),
       signup && el("label", {}, "Code d'invitation", el("input", { name: "invite", required: true, autocomplete: "off" })),
       el("button", { class: "primary" }, signup ? "Créer mon compte" : "Se connecter")),
-    el("button", { onclick: () => { fail(); drawLogin(!signup); } }, signup ? "J'ai déjà un compte" : "Créer un compte")));
+    el("button", { onclick: () => { fail(); drawLogin(!signup); } }, signup ? "J'ai déjà un compte" : "Créer un compte"))));
 }
 
 // ── Accueil ──────────────────────────────────────────────────────────────
 function drawHome() {
   if (!$("rooms")) {
-    $("main").replaceChildren(el("section", { class: "stack" }, el("h1", {}, "Salons"), el("div", { id: "rooms", class: "stack" })),
-      el("section", { class: "stack" }, el("h2", {}, "Lancer un jeu"), el("div", { id: "games", class: "row" })), el("section", { id: "tests", class: "stack" }),
-      el("section", { class: "stack" }, el("h2", {}, "Inviter un ami"), el("p", {}, "Pour créer son compte, il lui faut ce code : ", el("code", {}, me.invite))));
+    clear(el("section", { class: "hero" }, el("h1", {}, logo()), el("div", { id: "play", class: "row" })),
+      el("section", { class: "stack" }, el("h2", { id: "rooms-title" }, "Salons"), el("div", { id: "rooms" })),
+      el("section", { class: "stack" }, el("h2", {}, "Choisis ton jeu"), el("div", { id: "games" })), el("section", { id: "tests", class: "stack" }),
+      el("section", { id: "best", class: "stack" }), el("section", { class: "stack" }, el("h2", {}, "Inviter un ami"), el("p", {}, "Pour créer son compte, il lui faut ce code : ", el("code", {}, me.invite))));
     drawn = {};
+    drawBest().catch(() => {}); // le podium est un plus : l'accueil marche sans lui
   }
+  const open = game => run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id })).code}`; });
+  zone("play", state.games, games => [games.map(game => el("button", { class: "primary big", onclick: open(game) }, `Lancer ${game.name}`)),
+    el("button", { class: "big", onclick: () => $("rooms-title").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) }, "Rejoindre un salon")]);
   zone("tests", me.admin ? state.games : null, games => games && [el("h2", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
     el("div", { class: "row" }, games.map(game => el("button", { onclick: run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id, test: true })).code}`; }) }, `Tester ${game.name}`)))]);
-  zone("rooms", state.rooms, rooms => rooms.length ? rooms.map(room => el("div", { class: "panel" },
-    el("h3", {}, `${room.test ? "Test · " : ""}${room.game} · ${room.phase}`), el("p", { class: "muted" }, `${room.players.join(", ")} (${room.players.length}/${room.size})`),
-    el("div", { class: "row" }, el("button", { class: room.open ? "primary" : null, onclick: () => { location.hash = `#/salon/${room.code}`; } }, "Ouvrir")))) : el("p", { class: "muted" }, "Aucun salon ouvert. Lance un jeu, tes amis le verront ici."));
-  zone("games", state.games, games => games.map(game => el("button", { class: "primary", onclick: run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id })).code}`; }) }, game.name)));
+  zone("rooms", state.rooms, rooms => rooms.length ? rooms.map(room => { const dog = dogs(room.players); return el("div", { class: "panel" },
+    el("h3", {}, `${room.test ? "Test · " : ""}${room.game} · ${room.phase}`), el("div", { class: "pack" }, room.players.map(name => el("span", {}, dog(name), name))),
+    el("p", { class: "muted" }, `${room.players.length} joueur${room.players.length > 1 ? "s" : ""} sur ${room.size}`),
+    el("div", { class: "row" }, el("button", { class: room.open ? "primary" : null, onclick: () => { location.hash = `#/salon/${room.code}`; } }, "Ouvrir"))); }) : el("p", { class: "muted" }, "Aucun salon ouvert. Lance un jeu, tes amis le verront ici."));
+  zone("games", state.games, games => [games.map(game => el("article", { class: "panel game" }, el("img", { src: `/static/art/${game.id}.jpg`, alt: "" }), el("h3", {}, game.name), GAMES[game.id] && el("p", {}, GAMES[game.id]),
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: open(game) }, "Ouvrir un salon")))),
+    el("article", { class: "panel next" }, el("h3", {}, "Le prochain jeu arrive"), el("p", {}, "La caniche garde la place au chaud."), el("img", { src: "/static/art/dog3.png", alt: "" }))]);
+}
+
+async function drawBest() {
+  const { board } = await api("/api/scores");
+  if (!board.length || !$("best")) return;
+  const top = board.slice(0, 3), dog = dogs(top.map(row => row.name));
+  $("best").replaceChildren(el("h2", {}, "Les meilleurs de la meute"), el("ol", { class: "podium" }, top.map((row, i) => {
+    const face = dog(row.name); face.className = "";
+    return el("li", { class: `p${i + 1}` }, face, el("div", {}, el("strong", {}, `${i + 1}. ${row.name}`), `${row.points} point${Math.abs(row.points) > 1 ? "s" : ""}`));
+  })));
 }
 
 // ── Salon ────────────────────────────────────────────────────────────────
 function drawRoom() {
   if (!$("room-head")) {
-    $("main").replaceChildren(el("div", { id: "room-head", class: "stack" }), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "latest", class: "stack" }), el("div", { id: "results", class: "stack" }),
+    const order = el("div", { class: "order" }, el("div", { id: "room-head", class: "stack" }), el("div", { id: "latest", class: "stack", "aria-live": "polite" }));
+    clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }),
       el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "cards", class: "stack" })),
         el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }))));
+    order.append($("sound"));
     drawn = {};
   }
+  // L'image du décor porte le nom du jeu, comme sur l'accueil.
+  $("scene").className = `scene ${state.game.toLowerCase().replaceAll(" ", "-")}${state.elapsed !== null ? " playing" : ""}`;
   const secret = alerts.isHidden();
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
     el("h1", {}, `${game} · ${phase}`), el("p", { class: "muted" }, intro), timed && el("p", { id: "clock" })]);
   clock();
   zone("latest", state.elapsed !== null ? state.messages[0]?.text ?? "" : null, text => text !== null && el("p", { class: "latest" }, secret ? "Écran caché." : text || "En attente du prochain ordre."));
-  zone("players", [state.players, state.size], ([players, size]) => [el("h2", {}, `Joueurs (${players.length}/${size})`), el("ul", { class: "plain" }, players.map(p =>
-    el("li", {}, el("span", { class: p.online ? "dot on" : "dot", title: p.online ? "Page ouverte" : "Page fermée" }, p.name), el("span", { class: "muted" }, [...p.tags, ...(p.online ? [] : ["Absent"])].join(" · ")))))]);
+  zone("players", [state.players, state.size], ([players, size]) => { const dog = dogs(players.map(p => p.name)); return [el("h2", {}, `Joueurs (${players.length}/${size})`), el("ul", { class: "plain players" }, players.map(p =>
+    el("li", { class: p.online ? null : "away" }, dog(p.name), el("div", {}, el("strong", {}, p.name), el("span", { class: "muted" }, [...p.tags, ...(p.online ? [] : ["Absent"])].join(" · "))))))]; });
   zone("cards", state.cards, cards => secret ? null : cards.map(card => el("article", { class: "panel" }, el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields))));
   zone("actions", state.actions, actions => secret ? null : actions.map(a => drawAction(a)));
-  zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && [el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))]);
+  zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && el("div", { class: "panel" }, el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))));
   zone("results", [state.scores, state.table, state.notes], drawResults);
 }
 
@@ -143,7 +182,8 @@ function drawField(action, f) {
 
 function drawResults([scores, table, notes]) {
   if (!scores) return null;
-  return [el("div", { class: "results" }, scores.map(row => el("article", { class: "panel" }, el("h2", {}, row.name), el("p", { class: "muted" }, row.detail), el("p", { class: `total ${tone(row.total)}` }, signed(row.total)),
+  const dog = dogs(state.players.map(p => p.name));
+  return [el("div", { class: "results" }, scores.map(row => el("article", { class: "panel" }, el("div", { class: "who" }, dog(row.name), el("h2", {}, row.name)), el("p", { class: "muted" }, row.detail), el("p", { class: `total ${tone(row.total)}` }, signed(row.total)),
     el("ul", { class: "plain lines" }, row.lines.map(([text, points]) => el("li", {}, el("span", {}, text), el("strong", { class: tone(points) }, signed(points)))))))),
   el("h2", {}, table.title), el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Votant"), table.head.map(name => el("th", {}, name)))),
     el("tbody", {}, table.rows.map(row => el("tr", {}, el("th", {}, row.name), row.cells.map(cell => el("td", { class: cell.good ? "good" : "muted" }, cell.text ? `${cell.good ? "✓ " : ""}${cell.text}` : "–"))))))),
@@ -161,15 +201,16 @@ setInterval(clock, 1000);
 async function drawScores() {
   const data = await api("/api/scores");
   if (location.hash !== "#/scores") return;
+  const dog = dogs(data.board.map(row => row.name));
   const board = data.board.length ? el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Joueur", "Points", "Parties", "Victoires"].map((name, i) => el("th", { class: i > 1 ? "num" : null }, name)))),
-    el("tbody", {}, data.board.map((row, i) => el("tr", { class: row.me ? "me" : null }, el("td", {}, `${i + 1}`), el("td", {}, row.name), [row.points, row.games, row.wins].map(n => el("td", { class: "num" }, `${n}`))))))) : el("p", { class: "muted" }, "Aucune partie terminée pour l'instant.");
-  $("main").replaceChildren(el("section", { class: "stack" }, el("h1", {}, `${data.game} · ${data.season}`), board),
+    el("tbody", {}, data.board.map((row, i) => el("tr", { class: row.me ? "me" : null }, el("td", {}, `${i + 1}`), el("td", {}, dog(row.name), row.name), [row.points, row.games, row.wins].map(n => el("td", { class: "num" }, `${n}`))))))) : el("p", { class: "muted" }, "Aucune partie terminée pour l'instant.");
+  clear(el("section", { class: "stack" }, el("h1", {}, `${data.game} · ${data.season}`), board),
     el("div", { class: "columns" },
       el("section", { class: "stack" }, el("h2", {}, "Dernières parties"), data.history.map(game => el("article", { class: "panel" },
         el("h3", {}, `${new Date(game.date).toLocaleDateString("fr-FR")} · ${game.won ? "Victoire" : "Défaite"}`),
         el("ul", { class: "plain lines" }, game.players.map(p => el("li", {}, el("span", {}, `${p.name}, ${p.role}`), el("strong", { class: tone(p.points) }, signed(p.points)))))))),
-      el("section", { class: "stack" }, el("h2", {}, "Ton profil"), data.stats.length ? fields(data.stats) : el("p", { class: "muted" }, "Il se remplira après ta première partie."),
-        el("h2", {}, "Tes succès"), el("ul", { class: "plain" }, data.badges.map(b => el("li", { class: b.done ? null : "muted" }, el("strong", {}, b.done ? b.name : `🔒 ${b.name}`), el("span", {}, b.text)))))));
+      el("section", { class: "stack" }, el("h2", {}, "Ton profil"), data.stats.length ? el("div", { class: "panel" }, fields(data.stats)) : el("p", { class: "muted" }, "Il se remplira après ta première partie."),
+        el("h2", {}, "Tes succès"), el("ul", { class: "plain panel" }, data.badges.map(b => el("li", { class: b.done ? null : "muted" }, el("strong", {}, b.done ? b.name : `🔒 ${b.name}`), el("span", {}, b.text)))))));
 }
 
 // ── Direct ───────────────────────────────────────────────────────────────
@@ -208,7 +249,7 @@ function draw() {
   if (!state) return;
   if (state.type === "gone") {
     disconnect();
-    $("main").replaceChildren(el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée ou oubliée trop longtemps."), el("p", {}, el("a", { href: "#/" }, "Voir les salons")));
+    clear(el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée ou oubliée trop longtemps."), el("p", {}, el("a", { href: "#/" }, "Voir les salons")));
   } else if (state.type === "home") drawHome();
   else { drawRoom(); alerts.receive(`${state.code}/${as || ""}`, state.messages, quiet); quiet = false; }
 }
@@ -221,7 +262,7 @@ function route() {
   $("top").hidden = !me;
   const room = me && location.hash.match(/^#\/salon\/(\w+)(?:\/(-?\d+))?$/);
   $("sound").hidden = !room;
-  $("main").replaceChildren();
+  clear();
   if (!me) return drawLogin();
   $("me").textContent = me.name;
   for (const link of document.querySelectorAll("nav a")) link.toggleAttribute("aria-current", link.hash === (location.hash || "#/"));

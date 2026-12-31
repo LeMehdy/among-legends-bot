@@ -16,7 +16,7 @@ cp .env.example .env   # puis remplis DISCORD_TOKEN et GUILD_ID
 .venv/Scripts/python main.py
 ```
 
-## CaTmong Legends, le site de jeux
+## DOGaming, le site de jeux
 
 Le site se joue sans Discord et sans le bot : comptes, salons, rôles secrets, ordres lus par une voix avec une notification, votes et scores.
 
@@ -31,7 +31,7 @@ Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscri
 - Les scores du site sont dans `SITE_DB_PATH`, séparés de ceux du bot.
 - Windows peut masquer les notifications pendant un jeu en plein écran ; la voix, elle, passe toujours.
 - **Ajouter un jeu** : écris une classe `RoomGame` (contrat dans `web/rooms.py`) et inscris-la dans `web/games/catalog.py`. La page affiche ce que la classe décrit, sans code à ajouter côté navigateur.
-- **Changer le style** : commence par `web/static/theme.css`.
+- **Changer le style** : commence par `web/static/theme.css`. L'image d'un jeu est `web/static/art/<identifiant>.jpg`, sa phrase d'accueil est dans `web/static/games.js`.
 
 ## Tests
 
