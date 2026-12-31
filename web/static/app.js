@@ -1,6 +1,7 @@
 // Affiche ce que le serveur décrit. Aucune règle de jeu ici : un nouveau jeu n'a pas besoin de toucher à ce fichier.
 import * as alerts from "./alerts.js";
 import { GAMES } from "./games.js";
+import { RULES } from "./rules.js";
 
 const $ = id => document.getElementById(id);
 let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {};
@@ -20,21 +21,22 @@ function el(tag, props = {}, ...children) {
 const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
 const tone = n => n > 0 ? "good" : n < 0 ? "bad" : "muted";
 
-// Un chien par joueur : toujours le même pour un pseudo, sauf s'il est déjà pris dans la liste.
-const DOGS = 5;
+// La photo choisie par le joueur. Sinon, un chien toujours le même pour un pseudo, sauf s'il est déjà pris dans la liste.
+const DOGS = ["Hélice", "Aviateur", "Couronne", "Caniche", "Beagle", "Gamer", "Pompier", "Alien", "Fleurs", "Magicien", "Fêtard", "Star"];
+const face = (dog, size = "") => el("img", { class: `dog d${dog} ${size}`, src: `/static/art/dog${dog}.png`, alt: "" });
 function dogs(names) {
-  const taken = new Set(), given = new Map();
+  const chosen = me?.avatars || {}, given = new Map(names.filter(name => name in chosen).map(name => [name, chosen[name]])), taken = new Set(given.values());
   for (const name of names) {
-    let dog = [...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % DOGS;
-    for (let i = 0; i < DOGS && taken.has(dog); i++) dog = (dog + 1) % DOGS;
+    if (given.has(name)) continue;
+    let dog = [...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % DOGS.length;
+    for (let i = 0; i < DOGS.length && taken.has(dog); i++) dog = (dog + 1) % DOGS.length;
     taken.add(dog); given.set(name, dog);
-    if (taken.size === DOGS) taken.clear();
   }
-  return name => el("img", { class: `dog d${given.get(name)}`, src: `/static/art/dog${given.get(name)}.png`, alt: "" });
+  return (name, size) => face(given.get(name), size);
 }
 const logo = () => el("img", { class: "logo", src: "/static/art/logo.png", alt: "DOGaming", width: 1369, height: 286 });
 // Le bloc de la voix vit dans la page du salon ; il est rangé ici avant d'effacer la page.
-function clear(...content) { $("offline").before($("sound")); $("main").replaceChildren(...content); }
+function clear(...content) { $("offline").before($("sound")); $("main").replaceChildren(...content.filter(Boolean)); }
 
 function fail(message) { $("error").textContent = message || ""; $("error").hidden = !message; }
 
@@ -62,7 +64,7 @@ const run = task => async event => {
 
 // Ne redessine une zone que si elle a changé : un formulaire en cours de saisie n'est pas effacé.
 function zone(id, data, draw) {
-  const node = $(id), key = JSON.stringify([data, alerts.isHidden()]);
+  const node = $(id), key = JSON.stringify([data, alerts.isHidden(), me.avatars]);
   if (drawn[id] === key) return;
   const typed = new Map([...node.querySelectorAll("form[data-id]")].map(form => [form.dataset.id, new FormData(form)]));
   drawn[id] = key;
@@ -149,8 +151,8 @@ async function drawBest() {
   if (!board.length || !$("best")) return;
   const top = board.slice(0, 3), dog = dogs(top.map(row => row.name));
   $("best").replaceChildren(el("h2", {}, "Les meilleurs de la meute"), el("ol", { class: "podium" }, top.map((row, i) => {
-    const face = dog(row.name); face.className = "";
-    return el("li", { class: `p${i + 1}` }, face, el("div", {}, el("strong", {}, `${i + 1}. ${row.name}`), `${row.points} point${Math.abs(row.points) > 1 ? "s" : ""}`));
+    const picture = dog(row.name); picture.className = "";
+    return el("li", { class: `p${i + 1}` }, picture, el("div", {}, el("strong", {}, `${i + 1}. ${row.name}`), `${row.points} point${Math.abs(row.points) > 1 ? "s" : ""}`));
   })));
 }
 
@@ -234,14 +236,61 @@ async function drawScores() {
   if (location.hash !== "#/scores") return;
   const dog = dogs(data.board.map(row => row.name));
   const board = data.board.length ? el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Joueur", "Points", "Parties", "Victoires"].map((name, i) => el("th", { class: i > 1 ? "num" : null }, name)))),
-    el("tbody", {}, data.board.map((row, i) => el("tr", { class: row.me ? "me" : null }, el("td", {}, `${i + 1}`), el("td", {}, dog(row.name), row.name), [row.points, row.games, row.wins].map(n => el("td", { class: "num" }, `${n}`))))))) : el("p", { class: "muted" }, "Aucune partie terminée pour l'instant.");
+    el("tbody", {}, data.board.map((row, i) => el("tr", { class: row.me ? "me" : null }, el("td", {}, `${i + 1}`), el("td", {}, dog(row.name), playerLink(row.name)), [row.points, row.games, row.wins].map(n => el("td", { class: "num" }, `${n}`))))))) : el("p", { class: "muted" }, "Aucune partie terminée pour l'instant.");
   clear(el("section", { class: "stack" }, el("h1", {}, `${data.game} · ${data.season}`), board),
-    el("div", { class: "columns" },
-      el("section", { class: "stack" }, el("h2", {}, "Dernières parties"), data.history.map(game => el("article", { class: "panel" },
+    el("section", { class: "stack" }, el("h2", {}, "Dernières parties"), el("div", { class: "games-played" }, data.history.map(game => el("article", { class: "panel" },
         el("h3", {}, `${new Date(game.date).toLocaleDateString("fr-FR")} · ${game.won ? "Victoire" : "Défaite"}`),
-        el("ul", { class: "plain lines" }, game.players.map(p => el("li", {}, el("span", {}, `${p.name}, ${p.role}`), el("strong", { class: tone(p.points) }, signed(p.points)))))))),
-      el("section", { class: "stack" }, el("h2", {}, "Ton profil"), data.stats.length ? el("div", { class: "panel" }, fields(data.stats)) : el("p", { class: "muted" }, "Il se remplira après ta première partie."),
-        el("h2", {}, "Tes succès"), el("ul", { class: "plain panel" }, data.badges.map(b => el("li", { class: b.done ? null : "muted" }, el("strong", {}, b.done ? b.name : `🔒 ${b.name}`), el("span", {}, b.text)))))));
+        el("ul", { class: "plain lines" }, game.players.map(p => el("li", {}, el("span", {}, `${p.name}, ${p.role}`), el("strong", { class: tone(p.points) }, signed(p.points))))))))));
+}
+
+// ── Profils ──────────────────────────────────────────────────────────────
+const profileHash = name => `#/profil/${encodeURIComponent(name)}`;
+// Le serveur envoie les photos quand il connaît les profils ; sans elles, pas de lien.
+const playerLink = name => me.avatars ? el("a", { href: profileHash(name) }, name) : name;
+
+function drawMe() {
+  $("me").toggleAttribute("aria-current", location.hash.startsWith("#/profil"));
+  if (me.avatars) $("me").href = "#/profil";
+  $("me").replaceChildren(...(me.avatars ? [dogs([me.name])(me.name)] : []), me.name);
+}
+
+async function drawProfile(link) {
+  let wanted = "";
+  try { wanted = decodeURIComponent(link || ""); } catch { throw new Error("Ce lien de profil est incomplet."); }
+  const here = location.hash, data = await api(`/api/profile?name=${encodeURIComponent(wanted || me.name)}`);
+  if (location.hash !== here) return;
+  const { name } = data, others = data.everyone.filter(other => other !== name), dog = dogs(data.everyone);
+  const picture = el("div", { class: "portrait" }), choices = el("div", { class: "choices" });
+  const paint = () => {
+    picture.replaceChildren(dogs([name])(name, "huge"));
+    choices.replaceChildren(...DOGS.map((label, i) => el("button", { "aria-pressed": String(me.avatars[name] === i), onclick: run(async () => {
+      await api("/api/avatar", { avatar: i });
+      me.avatars = { ...me.avatars, [name]: i };
+      paint(); drawMe();
+      choices.children[i].focus();
+    }) }, face(i), label)));
+  };
+  paint();
+  clear(el("section", { class: "profile" }, picture, el("div", { class: "stack" }, el("h1", {}, name), el("p", {}, data.stats.length ? `${data.badges.filter(b => b.done).length} succès sur ${data.badges.length}` : data.mine ? "Tes stats se rempliront après ta première partie." : "Pas encore de partie terminée."))),
+    data.mine && el("section", { class: "stack" }, el("h2", {}, "Choisis ta photo"), choices),
+    el("section", { class: "stack", hidden: !data.stats.length }, el("h2", {}, `Stats ${data.game}`), el("div", { class: "panel stats" }, fields(data.stats))),
+    el("div", { class: "columns" },
+      el("section", { class: "stack" }, el("h2", {}, "Succès"), el("ul", { class: "plain panel" }, data.badges.map(b => el("li", { class: b.done ? null : "muted" }, el("strong", {}, b.done ? b.name : `🔒 ${b.name}`), el("span", {}, b.text))))),
+      el("div", { class: "stack" },
+        data.history.length > 0 && [el("h2", {}, "Dernières parties"), el("ul", { class: "plain lines panel" }, data.history.map(g => el("li", {}, el("span", {}, `${new Date(g.date).toLocaleDateString("fr-FR")}, ${g.role}, ${g.won ? "victoire" : "défaite"}`), el("strong", { class: tone(g.points) }, signed(g.points))))),
+          el("h2", {}, "Rôles joués"), el("ul", { class: "plain lines panel" }, data.roles.map(([role, count]) => el("li", {}, el("span", {}, role), el("strong", {}, `${count} fois`))))],
+        others.length > 0 && [el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))])));
+}
+
+// ── Règles ───────────────────────────────────────────────────────────────
+function drawRules() {
+  clear(...RULES.flatMap(game => [
+    el("section", { class: "stack" }, el("h1", {}, `Les règles d'${game.name}`), el("p", { class: "lead" }, game.pitch)),
+    el("section", { class: "stack" }, el("h2", {}, "Une partie, étape par étape"), el("ol", { class: "steps panel" }, game.steps.map(([title, text]) => el("li", {}, el("h3", {}, title), el("p", {}, text))))),
+    el("section", { class: "stack" }, el("h2", {}, "Les rôles"), el("p", {}, game.rolesIntro), el("div", { class: "roles" }, game.roles.map(role => el("article", { class: "panel role" }, face(role.dog, "big"), el("div", { class: "stack" }, el("h3", {}, role.name), el("p", {}, role.text), el("p", { class: "worth" }, role.points)))))),
+    ...game.more.map(([title, text]) => el("section", { class: "stack" }, el("h2", {}, title), el("p", {}, text))),
+    el("section", { class: "stack" }, el("h2", {}, "Les points"), el("div", { class: "scroll" }, el("table", { class: "wrap" }, el("tbody", {}, game.points.map(([text, points]) => el("tr", {}, el("td", {}, text), el("td", { class: `num ${tone(points)}` }, signed(points)))))))),
+    el("section", { class: "stack" }, el("h2", {}, "Pour éviter les disputes"), el("div", { class: "panel" }, game.questions.map(([question, answer]) => el("div", {}, el("h3", {}, question), el("p", {}, answer)))))]));
 }
 
 // ── Direct ───────────────────────────────────────────────────────────────
@@ -261,6 +310,7 @@ function connect(room) {
     retry = 0; lostSaid = false; clearTimeout(lostTimer); lostTimer = 0;
     $("offline").hidden = true;
     state = JSON.parse(event.data); stateAt = performance.now();
+    if (state.avatars) { me.avatars = state.avatars; drawMe(); }
     draw();
   };
   ws.onclose = () => {
@@ -297,9 +347,12 @@ function route() {
   $("sound").hidden = !room;
   clear();
   if (!me) return drawLogin();
-  $("me").textContent = me.name;
+  drawMe();
   for (const link of document.querySelectorAll("nav a")) link.toggleAttribute("aria-current", link.hash === (location.hash || "#/"));
   if (location.hash === "#/scores") return drawScores().catch(error => fail(error.message));
+  if (location.hash === "#/regles") return drawRules();
+  const profile = location.hash.match(/^#\/profil(?:\/(.+))?$/);
+  if (profile && me.avatars) return drawProfile(profile[1]).catch(error => fail(error.message));
   as = room?.[2] || null;
   quiet = as !== null; // changer de joueur simulé ne relit pas ses anciens messages
   connect(room?.[1] || "");

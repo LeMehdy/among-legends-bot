@@ -2,10 +2,8 @@
 
 # Ordres du Droïde que les données de match peuvent démentir.
 # La clé doit être le texte exact de l'ordre dans roles.yaml. Un ordre absent d'ici reste sur déclaration.
-order_checks:
-  Prends un kill ou un assist dans les 3 prochaines minutes.:
-    type: takedown
-    minutes: 3
+# Exemple :  Texte exact de l'ordre.: {type: takedown, minutes: 3}
+order_checks: {}
 
 # Textes du module. Les {mots_entre_accolades} sont remplacés automatiquement.
 texts:

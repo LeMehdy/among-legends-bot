@@ -90,25 +90,31 @@ timers:
     - Utilise tes deux sorts d'invocateur dès qu'ils sont disponibles, même s'il ne se passe rien.
     - Va roam tout de suite. Quitte ta lane et va aider une autre lane.
     - Pose une ward dans la jungle adverse dans les 2 prochaines minutes.
-    - Achète une Balise de contrôle à ton prochain back et pose-la dans la rivière.
     - Va prendre le Carapateur le plus proche, maintenant.
     - Engage le prochain combat toi-même. Pas d'hésitation.
-    - Prends un kill ou un assist dans les 3 prochaines minutes.
-    - Ping 3 fois le prochain objectif (drake, Héraut, Grubs ou Baron) et convaincs ton équipe d'y aller.
     - Tue un camp de ta propre jungle, même si tu n'es pas jungler.
     - N'utilise pas ton ultime pendant les 3 prochaines minutes.
     # Un peu osés
     - Back MAINTENANT. Même si tu es en plein combat.
-    - Va voler le buff rouge adverse. Au moins essaie.
-    - Va voler le buff bleu adverse. Au moins essaie.
+    - Va voler un buff adverse, le rouge ou le bleu. Au moins essaie.
     - Lance ton ultime dans le prochain combat, sur la toute première cible que tu vois.
     - Laisse passer la prochaine vague de sbires sans tuer un seul sbire.
     - Va dans une autre lane et prends-lui 5 sbires. Le vol de farm fait partie du métier.
     - Ton prochain retour à la base se fait à pied. Pas de recall.
-    - À ton prochain back, ne dépense pas un seul PO.
+    - À partir de maintenant, ne dépense plus rien tant que tu n'as pas 3000 pièces d'or sur toi.
     - Suis le coéquipier le plus proche pendant 2 minutes, comme son ombre.
     - Ne participe pas au prochain combat. Trouve une excuse en vocal.
+    - Pendant 2 minutes, interdit de reculer. Tu avances ou tu te bats.
+    - Choisis un VIP dans ton équipe. Pendant 3 minutes, personne ne le touche sans passer par toi.
+    - Plonge sous la tourelle adverse la plus proche et tape un champion au moins une fois. Ressors si tu peux.
+    - Vole le prochain camp de ton jungler, puis accuse l'équipe adverse en vocal. Si c'est toi le jungler, vole les sbires d'une lane.
+    - Flashe vers l'ennemi au prochain combat, même s'il est déjà à côté de toi.
     # Ridicules
+    - Commente ton prochain combat en vocal, comme un commentateur sportif.
+    - Va voir un adversaire, fais-lui une emote, puis repars sans l'attaquer.
+    - Chuchote en vocal jusqu'à ton prochain kill, assist ou mort.
+    - Invente un plan de génie en vocal et convaincs au moins un coéquipier de te suivre.
+    - Au prochain kill d'un coéquipier, fête-le en vocal comme s'il venait de gagner les Worlds.
     - Vends tes bottes à ton prochain back. Tu as le droit de les racheter 1 minute plus tard.
     - Achète un objet complètement inutile pour ton champion à ton prochain back.
     - Flashe dans un mur pour rien, dans la prochaine minute.
@@ -117,10 +123,15 @@ timers:
     - Félicite sincèrement un adversaire dans le chat /all.
     - Mets ton emote de maîtrise après ton prochain kill ou assist.
     - Va dans un buisson et n'en bouge plus pendant 30 secondes, quoi qu'il arrive.
-    - Pose une ward dans ta propre base. Juste au cas où.
     - Dis « faites-moi confiance » en vocal avant ton prochain engage.
     - Ping « en danger » 3 fois sur toi-même, sans explication.
     - Annonce en vocal que tu vas faire le Baron, puis va faire autre chose.
+    # Ordres avec un objet tiré au sort à la place de {objet}.
+    item_orders:
+    - "À ton prochain back, achète cet objet : {objet}. Garde-le au moins une minute, puis revends-le quand tu veux."
+    # Objets possibles : 250 à 900 PO, revendus à 70 % du prix (patch 16.24).
+    items: [Dague, Cristal de saphir, Armure d'étoffe, Épée longue, Cristal de rubis, Cape de néant, Tome d'amplification, Cape d'agilité, Idole interdite,
+            Arc courbe, Cotte de mailles, Bracelet cristallin, Baguette explosive, Manteau de Négatron, Pioche, Ceinture du géant, Sceptre vampirique]
   voleur:
     window_start_minute: 0
     window_end_minute: 15

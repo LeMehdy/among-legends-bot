@@ -8,7 +8,8 @@ from riot.checks import MatchData, locate, match_overlaps, verify
 
 ROOT = Path(__file__).parents[2]
 CONFIG = load_config(ROOT / "config" / "roles.yaml")
-ORDERS = yaml.safe_load((ROOT / "config" / "riot.yaml").read_text(encoding="utf-8"))["order_checks"]
+REAL_CHECKS = yaml.safe_load((ROOT / "config" / "riot.yaml").read_text(encoding="utf-8"))["order_checks"]
+ORDERS = {"Prends un kill ou un assist dans les 3 prochaines minutes.": {"type": "takedown", "minutes": 3}}
 START = 1_000_000_000
 TAKEDOWN = next(iter(ORDERS))
 
@@ -45,7 +46,7 @@ def verdict(game, data):
 
 
 def test_order_checks_match_real_orders():
-    assert set(ORDERS) <= set(CONFIG.timers.droide.orders)
+    assert set(REAL_CHECKS) <= set(CONFIG.timers.droide.orders)
 
 
 @pytest.mark.parametrize("role,won,expected", [

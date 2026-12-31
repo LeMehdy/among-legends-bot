@@ -167,7 +167,7 @@ class Site:
             # Les salons à rejoindre d'abord, les parties finies en dernier.
             shown = sorted((r for r in self.rooms.values() if not r.game.cancelled and self.open_room(r.code, client.account)), key=lambda r: (r.game.finished, not r.game.summary()["open"], -r.touched_at))
             rooms = [{"code": r.code, "game": r.game.game_name, "test": r.game.test, **r.game.summary()} for r in shown]
-            return {"type": "home", "rooms": rooms, "games": [{"id": g.game_id, "name": g.game_name} for g in GAMES.values()]}
+            return {"type": "home", "avatars": self.accounts.avatars, "rooms": rooms, "games": [{"id": g.game_id, "name": g.game_name} for g in GAMES.values()]}
         room = self.open_room(client.room, client.account)
         if room is None:
             return {"type": "gone"}
@@ -177,7 +177,7 @@ class Site:
             player["online"] = player["id"] in online or player["id"] < 0
         if room.game.test:
             view["test"] = {"viewing": client.viewer, "actions": room.game.test_actions(client.viewer, now)}
-        return {"type": "room", "code": room.code, "game": room.game.game_name, "messages": room.game.inbox(client.viewer, now), **view}
+        return {"type": "room", "avatars": self.accounts.avatars, "code": room.code, "game": room.game.game_name, "messages": room.game.inbox(client.viewer, now), **view}
 
     async def publish(self, room: Room) -> None:
         await asyncio.gather(*(self._send(c) for c in list(self.clients) if c.room in (None, room.code)))
@@ -223,7 +223,7 @@ class Site:
 
     async def me(self, request):
         account = await self.account(request)
-        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code()}
+        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code(), "avatars": self.accounts.avatars}
         if account.admin:
             data["players"] = await self.accounts.players()
         return web.json_response(data)
@@ -257,9 +257,22 @@ class Site:
         return web.json_response({})
 
     async def scores(self, request):
-        """Classement, dernières parties et profil. Une seule famille de scores tant qu'il n'y a qu'un jeu."""
+        """Classement et dernières parties. Une seule famille de scores tant qu'il n'y a qu'un jeu."""
         account = await self.account(request)
         return web.json_response(await GAMES["among-legends"].score_page(self.storage, account.id))
+
+    async def profile(self, request):
+        """Profil d'un joueur, visible par tous les comptes."""
+        account = await self.account(request)
+        shown = await self.accounts.find(request.query.get("name") or account.name)
+        page = await GAMES["among-legends"].player_page(self.storage, shown.id)
+        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), **page})
+
+    async def set_avatar(self, request):
+        account = await self.account(request)
+        await self.accounts.set_avatar(account, (await body(request)).get("avatar"))
+        await asyncio.gather(*(self._send(client) for client in list(self.clients)))
+        return web.json_response({})
 
     async def websocket(self, request):
         if not same_origin(request):
@@ -289,6 +302,7 @@ class Site:
         app = web.Application(middlewares=[guard], client_max_size=16 * 1024)
         app.add_routes([
             web.get("/", _page), web.get("/ws", self.websocket), web.get("/api/me", self.me), web.get("/api/scores", self.scores),
+            web.get("/api/profile", self.profile), web.post("/api/avatar", self.set_avatar),
             web.post("/api/signup", self.signup), web.post("/api/login", self.login), web.post("/api/logout", self.logout),
             web.post("/api/resets", self.create_reset), web.post("/api/reset", self.use_reset),
             web.post("/api/rooms", self.post_room), web.post("/api/rooms/{code}/act", self.post_action), web.static("/static", STATIC)])

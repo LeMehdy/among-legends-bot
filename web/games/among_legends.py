@@ -46,6 +46,11 @@ def load_site_config() -> GameConfig:
     return parse_config(yaml.safe_load(text))
 
 
+def role_names():
+    names = {key: role.name for key, role in load_site_config().roles.items()} | {"vole": "Détective", "maudit": "Maudit"}
+    return lambda first, last: names.get(first, first) + ("" if first == last else f" → {names.get(last, last)}")
+
+
 def plain(text: str) -> str:
     """Retire la mise en forme de Discord."""
     return re.sub(r"\*\*|__|`", "", text)
@@ -450,20 +455,27 @@ class AmongLegends(RoomGame):
                 question, players = side_options(game, p.user_id, self.texts)
                 game.submit_vote(p.user_id, guesses, random.choice(players)[0] if question else None)
 
-    # ── Page des scores ──────────────────────────────────────────────────
+    # ── Pages des scores et des profils ──────────────────────────────────────────────────
     @classmethod
     async def score_page(cls, storage, user_id: int) -> dict[str, Any]:
-        roles = {key: role.name for key, role in load_site_config().roles.items()} | {"vole": "Détective", "maudit": "Maudit"}
+        role = role_names()
         season = await storage.current_season(dt.datetime.now(dt.timezone.utc))
         board = [{"name": e.name, "points": e.points, "games": e.games, "wins": e.wins, "me": e.user_id == user_id} for e in await storage.leaderboard(season.id, 50)]
         history = []
         for item in await storage.history(10):
-            players = [{"name": name, "role": roles.get(first, first) + ("" if first == last else f" → {roles.get(last, last)}"), "points": points} for _, name, first, last, points in item.players]
+            players = [{"name": name, "role": role(first, last), "points": points} for _, name, first, last, points in item.players]
             history.append({"date": item.started_at, "won": item.won, "players": sorted(players, key=lambda p: -p["points"])})
-        profile = await storage.profile(user_id)
+        return {"game": cls.game_name, "season": season.name, "board": board, "history": history}
+
+    @classmethod
+    async def player_page(cls, storage, user_id: int) -> dict[str, Any]:
+        """Tout ce que le site montre d'un joueur, depuis sa première partie."""
+        role, profile = role_names(), await storage.profile(user_id)
         stats = [] if profile is None else [
-            ["Parties", str(profile.games)], ["Victoires", f"{profile.wins / profile.games:.0%}"], ["Points", str(profile.points)], ["Moyenne", f"{profile.avg_points:.1f}"],
-            ["Meilleure partie", str(profile.best_game_points)], ["Objectifs remplis", f"{profile.objectives_done}/{profile.games}"], ["Rôles bien devinés", f"{profile.guess_accuracy:.0%}"]]
+            ["Parties", str(profile.games)], ["Victoires", f"{profile.wins / profile.games:.0%}"], ["Points", str(profile.points)], ["Moyenne", f"{profile.avg_points:.1f}".replace(".", ",")],
+            ["Meilleure partie", str(profile.best_game_points)], ["Objectifs remplis", f"{profile.objectives_done}/{profile.games}"], ["Rôles bien devinés", f"{profile.guess_accuracy:.0%}"], ["Fois démasqué", str(profile.times_unmasked)]]
+        played = [] if profile is None else [[role(key, key), count] for key, count in sorted(profile.roles_played.items(), key=lambda item: -item[1])]
+        history = [{"date": r.started_at, "won": r.won, "role": role(r.initial_role, r.final_role), "points": r.total} for r in await storage.recent_results(user_id, 8)]
         done = {row[0] for row in await storage.achievements_of(user_id)}
         badges = [{"name": f"{a['emoji']} {a['nom']}", "text": a["description"], "done": a["id"] in done} for a in load_achievements(ROOT / "config" / "achievements.yaml")]
-        return {"game": cls.game_name, "season": season.name, "board": board, "history": history, "stats": stats, "badges": badges}
+        return {"game": cls.game_name, "stats": stats, "roles": played, "history": history, "badges": badges}

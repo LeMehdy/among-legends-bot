@@ -5,7 +5,8 @@ from aiohttp import WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
 
 from game.storage import Storage
-from web.server import Site
+from web.accounts import AVATARS
+from web.server import STATIC, Site
 
 
 class Player:
@@ -57,7 +58,7 @@ async def test_everything_needs_an_account(world):
     site, player, *_ = world
     stranger = await player()
     assert (await stranger.client.get("/")).status == 200
-    for path in ("/api/me", "/api/scores"):
+    for path in ("/api/me", "/api/scores", "/api/profile"):
         assert (await stranger.client.get(path)).status == 401
     assert (await stranger.post("/api/rooms", game="among-legends"))[0] == 401
     with pytest.raises(WSServerHandshakeError):
@@ -262,3 +263,25 @@ async def test_only_the_admin_can_rescue_a_player(world):
     assert (await live.receive(timeout=2)).type.name in ("CLOSE", "CLOSED")
     assert (await nox.client.get("/api/me")).status == 401
     assert (await phone.post("/api/reset", token=token, password="encore-un-mot"))[0] == 400
+
+
+async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
+    site, player, clock, storage = world
+    nox, lila = await player("Nox"), await player("Lila")
+    ws = await lila.ws()
+    assert (await last(ws))["avatars"] == {}
+    assert (await nox.post("/api/avatar", avatar=7))[0] == 200
+    assert (await last(ws))["avatars"] == {"Nox": 7}
+    for wrong in (AVATARS, -1, True, "3", None):
+        assert (await nox.post("/api/avatar", avatar=wrong))[0] == 400
+    seen = await (await lila.client.get("/api/profile?name=nox")).json()
+    assert seen["name"] == "Nox" and not seen["mine"] and seen["everyone"] == ["Lila", "Nox"]
+    assert (await (await lila.client.get("/api/profile")).json())["mine"]
+    assert (await lila.client.get("/api/profile?name=Fantome")).status == 400
+    again = Site(storage, lambda: clock[0])
+    await again.start()
+    assert again.accounts.avatars == {"Nox": 7}
+
+
+def test_every_picture_exists():
+    assert all((STATIC / "art" / f"dog{i}.png").exists() for i in range(AVATARS))

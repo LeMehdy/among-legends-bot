@@ -1,0 +1,45 @@
+// Page des règles. Les nombres viennent de config/roles.yaml ; un test vérifie les rôles et les délais.
+export const RULES = [{
+  name: "Among Legends",
+  pitch: "Vous lancez une game de LoL à cinq, dans la même équipe. Chacun a un rôle secret et une mission à remplir pendant la partie. L'un de vous est l'Imposteur : il veut vous faire perdre. À la fin, tout le monde vote pour deviner les rôles.",
+  steps: [
+    ["Remplissez le salon", "Un joueur ouvre un salon, les quatre autres le rejoignent. Celui qui l'ouvre est l'hôte : c'est lui qui fait avancer la partie. Active la voix et teste le son avant de continuer."],
+    ["Découvrez vos rôles", "L'hôte tire les rôles. Lis le tien sans rien dire, puis faites la draft : tu peux choisir ton champion en fonction de ta mission."],
+    ["Jouez sur LoL", "L'hôte clique sur « La partie LoL commence » quand la game démarre. Garde la page ouverte et ton casque sur les oreilles : tes ordres arrivent par la voix et par une notification. Personne d'autre ne les entend."],
+    ["Débattez", "À la fin de la game, l'hôte indique si vous avez gagné ou perdu. Accusez-vous, défendez-vous, mentez. Chacun déclare ensuite sur le site s'il a rempli sa mission."],
+    ["Votez", "Devine le rôle de chacun des quatre autres, et réponds à la question bonus sur la marionnette. Tu peux changer ton vote jusqu'à l'affichage des résultats."],
+    ["Regardez les résultats", "Le site montre les rôles, qui a deviné quoi, et les points de chacun."],
+  ],
+  rolesIntro: "Il y a toujours un Imposteur. Les quatre autres rôles sont tirés au hasard, sans doublon.",
+  roles: [
+    { name: "Imposteur", dog: 11, text: "Fais perdre ton équipe sans te faire démasquer. Rate un engage, prends un mauvais objet, arrive en retard, mais reste crédible.", points: "2 points si l'équipe perd, et 2 de plus si au maximum deux joueurs t'ont trouvé." },
+    { name: "Droïde", dog: 5, text: "Gagne la partie en exécutant chaque ordre reçu. Ils arrivent toutes les 3 à 8 minutes, par exemple « Back MAINTENANT » en plein combat. À toi de cacher que tu obéis.", points: "3 points si tu gagnes en ayant tout fait." },
+    { name: "Serpentin", dog: 6, text: "Gagne la partie en finissant avec le plus de morts et le plus de dégâts de ton équipe. Fonce, tape fort, recommence.", points: "3 points si les trois conditions sont remplies." },
+    { name: "Double-face", dog: 7, text: "Ton camp change toutes les 4 à 10 minutes. Allié, tu dois faire gagner l'équipe. Imposteur, tu dois la faire perdre. Le site te prévient à chaque changement. Seul ton dernier camp compte à la fin.", points: "2 points si le résultat correspond à ton dernier camp." },
+    { name: "Roméo", dog: 3, text: "Une Juliette t'est désignée au début, et elle ne le sait pas. Chaque fois qu'elle meurt, tu dois mourir aussi dans les 60 secondes. Le résultat de la game ne compte pas.", points: "2 points si tu l'as suivie à chaque fois." },
+    { name: "Escroc", dog: 10, text: "Fais-toi passer pour l'Imposteur. Joue suspect, mais pas au point que tout le monde comprenne ton jeu.", points: "2 points si deux joueurs votent « Imposteur » contre toi, puis 1 de plus par vote supplémentaire." },
+    { name: "Pacifiste", dog: 8, text: "Gagne la partie avec 3 kills maximum, le plus d'assists et le moins de morts de ton équipe.", points: "3 points si toutes les conditions sont remplies." },
+    { name: "Voleur", dog: 9, text: "Pendant les 15 premières minutes, tu peux voler le rôle d'un autre joueur, une seule fois. Tu prends alors sa mission, et lui devient Détective.", points: "Les points du rôle que tu as volé." },
+  ],
+  more: [
+    ["Le Détective et les malédictions", "Quand un rôle est volé, la victime devient Détective. Elle a un seul essai, avant la 30e minute, pour accuser le bon joueur.\nSi elle trouve, elle récupère son rôle et choisit une malédiction parmi cinq. Le Voleur devient Maudit et doit la respecter jusqu'à la fin, par exemple jouer sans bottes.\nSi elle se trompe, elle perd 1 point et reste Détective : elle doit alors gagner la partie avec l'équipe."],
+    ["La quête bonus : la marionnette", "Une partie sur deux environ, deux joueurs reçoivent une quête en plus de leur rôle. Le marionnettiste envoie jusqu'à 5 ordres anonymes à sa marionnette, qui doit les exécuter sans se faire remarquer.\nAu vote, la marionnette essaie de deviner qui tirait les ficelles. Les autres essaient de deviner qui était la marionnette, ou s'il n'y en avait pas."],
+  ],
+  points: [
+    ["Tu trouves l'Imposteur", 3],
+    ["Tu devines un autre rôle", 2],
+    ["Un joueur devine ton rôle (à chaque fois)", -1],
+    ["Tu trouves la marionnette, ou tu dis avec raison qu'il n'y en avait pas", 1],
+    ["Marionnette, tu trouves ton marionnettiste", 2],
+    ["Marionnettiste, tu restes caché après avoir envoyé au moins 2 ordres", 2],
+    ["Détective, tu accuses le mauvais joueur", -1],
+    ["Maudit, tu ne respectes pas ta malédiction", -2],
+  ],
+  questions: [
+    ["Qui décide si une mission est réussie ?", "Toi, sur l'honneur. Seules celles de l'Imposteur et de l'Escroc sont calculées par le site. Ils déclarent quand même quelque chose, pour ne pas se trahir."],
+    ["Et si un rôle a été volé ?", "Au vote, deux réponses sont bonnes : le rôle que le joueur avait au début, ou celui qu'il a à la fin."],
+    ["Un joueur est parti avant le vote ?", "L'hôte peut afficher les résultats quand même. Le joueur absent ne gagne rien pour ses votes, ni pour une mission qu'il n'a pas déclarée."],
+    ["L'hôte ne répond plus ?", "Deux autres joueurs cliquent sur « Remplacer l'hôte ». Le premier à avoir cliqué prend sa place."],
+    ["Je n'entends rien ?", "Clique sur « Tester le son » dans le salon. Si tu recharges la page, clique une fois dessus pour rallumer le son."],
+  ],
+}];

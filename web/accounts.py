@@ -14,6 +14,7 @@ from game.storage import Storage
 SESSION_SECONDS = 60 * 24 * 3600
 RESET_SECONDS = 24 * 3600
 MAX_FAILURES, FAILURE_WINDOW = 10, 300
+AVATARS = 12  # images static/art/dog0.png, dog1.png…
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -55,6 +56,7 @@ class Accounts:
         # Connexion partagée avec les scores : chaque écriture prend le même verrou.
         self._db, self._lock = storage._db, storage._lock
         self._failures: dict[str, list[float]] = {}
+        self.avatars: dict[str, int] = {}  # pseudo -> photo choisie ; gardé en mémoire car envoyé avec chaque état
 
     async def setup(self) -> None:
         async with self._lock:
@@ -63,10 +65,12 @@ class Accounts:
             await self._db.execute("CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS admins(account_id INTEGER PRIMARY KEY)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS resets(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL UNIQUE, expires_at REAL NOT NULL)")
+            await self._db.execute("CREATE TABLE IF NOT EXISTS avatars(account_id INTEGER PRIMARY KEY, avatar INTEGER NOT NULL)")
             code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
             await self._db.execute("INSERT OR IGNORE INTO site_settings VALUES('invite_code',?)", (code,))
             await self._db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
             await self._db.commit()
+        self.avatars = {row["name"]: row["avatar"] for row in await (await self._db.execute("SELECT name,avatar FROM avatars JOIN accounts ON id=account_id")).fetchall()}
 
     async def invite_code(self) -> str:
         return (await (await self._db.execute("SELECT value FROM site_settings WHERE key='invite_code'")).fetchone())[0]
@@ -84,6 +88,22 @@ class Accounts:
         if row is None:
             raise AccountError(f"Aucun compte ne s'appelle « {name} ».")
         return row
+
+    # ── Profils ──────────────────────────────────────────────────────────
+    async def everyone(self) -> list[str]:
+        return [row["name"] for row in await (await self._db.execute("SELECT name FROM accounts ORDER BY lookup")).fetchall()]
+
+    async def find(self, name: str) -> Account:
+        row = await self._find(name)
+        return Account(row["id"], row["name"], bool(row["admin"]))
+
+    async def set_avatar(self, account: Account, avatar) -> None:
+        if type(avatar) is not int or not 0 <= avatar < AVATARS:
+            raise AccountError("Cette photo n'existe pas.")
+        async with self._lock:
+            await self._db.execute("INSERT OR REPLACE INTO avatars VALUES(?,?)", (account.id, avatar))
+            await self._db.commit()
+        self.avatars[account.name] = avatar
 
     # ── Mot de passe oublié ──────────────────────────────────────────────
     async def players(self) -> list[str]:

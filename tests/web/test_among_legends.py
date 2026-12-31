@@ -1,6 +1,7 @@
 """Une partie complète sur le site, sans navigateur ni Discord."""
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -131,7 +132,10 @@ async def test_full_game_records_scores_once(storage):
     assert room.recorded and "save_scores" not in actions(room, 1)
     page = await AmongLegends.score_page(storage, 2)
     assert len(page["board"]) == 5 and len(page["history"]) == 1
-    assert [b for b in page["badges"] if b["done"]]
+    profile = await AmongLegends.player_page(storage, 2)
+    assert [b for b in profile["badges"] if b["done"]] and profile["stats"][0] == ["Parties", "1"]
+    assert len(profile["roles"]) == len(profile["history"]) == 1
+    assert (await AmongLegends.player_page(storage, 99))["stats"] == []
     assert "None" not in json.dumps(view, ensure_ascii=False)
 
 
@@ -178,3 +182,13 @@ async def test_restart_keeps_everything(storage, phase):
     again = AmongLegends.load(json.loads(json.dumps(room.dump())), storage)
     for uid in NAMES:
         assert again.view(uid, now) == room.view(uid, now) and again.inbox(uid, now) == room.inbox(uid, now)
+
+
+def test_rules_page_matches_the_config():
+    rules = (Path(__file__).parents[2] / "web" / "static" / "rules.js").read_text(encoding="utf-8")
+    config = load_site_config()
+    assert sorted(re.findall(r'name: "([^"]+)", dog:', rules)) == sorted(r.name for r in config.roles.values() if r.enabled)
+    droid, double, thief, puppet = config.timers.droide, config.timers.double_face, config.timers.voleur, config.side_quests.puppet
+    for text in (f"toutes les {droid.every_min_minutes} à {droid.every_max_minutes} minutes", f"toutes les {double.switch_min_minutes} à {double.switch_max_minutes} minutes",
+                 f"{thief.window_end_minute} premières minutes", f"avant la {thief.accuse_end_minute}e minute", f"jusqu'à {puppet.max_orders} ordres"):
+        assert text in rules, text
