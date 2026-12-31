@@ -1,7 +1,7 @@
 """Les mots français acceptés par le site, et les groupes de lettres qu'on y trouve.
 
 config/mots.txt.gz est fabriqué par scripts/build_words.py. Première ligne : « ion:5120 tra:4300… », le nombre de mots
-qui contiennent chaque groupe. Ensuite, un mot par ligne avec ses accents.
+qui contiennent chaque groupe. Ensuite, un mot par ligne avec ses accents ; « + » marque ceux que le site peut donner en exemple.
 """
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ def plain(text: str) -> str:
 class Dictionary:
     def __init__(self, lines: list[str]) -> None:
         self.groups = {name: int(count) for name, count in (item.split(":") for item in lines[0].split())}
-        self.words = {plain(word): word for word in reversed(lines[1:])}
+        self.words = {plain(line): line.removeprefix("+") for line in lines[1:]}
+        self.shown = [plain(line) for line in lines[1:] if line.startswith("+")]
 
     def __contains__(self, word: str) -> bool:
         return plain(word) in self.words
@@ -34,8 +35,8 @@ class Dictionary:
         return random.choice([name for name in known if name not in avoid] or known)
 
     def examples(self, letters: str, said: list[str], size: int = 3) -> list[str]:
-        """Des mots courts qu'on aurait pu dire."""
-        found = sorted((word for word in self.words if letters in word and word not in said), key=len)[:40]
+        """Des mots qu'on aurait pu dire, ni trop courts ni trop longs."""
+        found = sorted((word for word in self.shown if letters in word and word not in said), key=lambda word: abs(len(word) - 7))[:60]
         return [self.words[word] for word in random.sample(found, min(size, len(found)))]
 
 

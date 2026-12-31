@@ -7,17 +7,16 @@ from tests.web.test_rooms_life import offered, table
 from tests.web.test_server import last, world  # noqa: F401
 from web.games import bombe
 from web.games.bombe import ABSENT_SECONDS, BONUS, BOOM_SECONDS, LIVES, MAX_LIVES
-from web.games.catalog import GAMES
-from web.games.words import Dictionary, plain
+from scripts.build_words import plain as plain_when_built
+from web.games.words import Dictionary, dictionary, plain
 
 WORDS = ["Avion".lower(), "lionne", "addition", "élève", "œuf", "porte-clé", "champion", "camion", "million", "action"]
 
 
 @pytest.fixture(autouse=True)
 def few_words(monkeypatch):
-    known = Dictionary(["ion:9000", *WORDS])
+    known = Dictionary(["ion:9000", *(f"+{word}" for word in WORDS)])
     monkeypatch.setattr(bombe, "dictionary", lambda: known)
-    monkeypatch.setitem(GAMES, "bombe", bombe.BombParty)
     return known
 
 
@@ -25,6 +24,20 @@ def test_words_ignore_accents_and_hyphens(few_words):
     assert plain("Œuf") == "oeuf" and plain("Porte-Clé") == "portecle" and plain("l'été") == "lete"
     assert "ELEVE" in few_words and "porte clé" in few_words and "zzz" not in few_words
     assert all("ion" in plain(word) for word in few_words.examples("ion", ["avion"])) and "avion" not in few_words.examples("ion", ["avion"], 9)
+
+
+def test_the_real_dictionary_fits_every_level():
+    real = dictionary()
+    assert len(real.words) > 300_000
+    for word in ("avion", "mangeons", "chevaux", "élève", "cœur", "peut-être", "kebab", "allâmes"):
+        assert word in real and plain(word) == plain_when_built(word)
+    for word in ("blorpion", "zzz", "mehdy"):
+        assert word not in real
+    assert not any(word in real.shown for word in ("putain", "merde"))
+    for _, least, seconds, floor in bombe.LEVELS.values():
+        groups = [name for name, count in real.groups.items() if count >= least]
+        assert len(groups) > 100 and seconds[0] > floor
+        assert all(real.examples(name, []) for name in groups)
 
 
 async def start(world, names=("Nox", "Kiwi", "Ami")):
