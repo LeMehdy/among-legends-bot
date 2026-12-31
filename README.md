@@ -26,6 +26,7 @@ Le site se joue sans Discord et sans le bot : comptes, salons, rôles secrets, o
 
 Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscription s'affiche au démarrage, puis sur l'accueil du site. Chaque joueur clique sur **Activer la voix et les notifications** et garde la page ouverte pendant la partie.
 
+- **Tester seul** : crée ton compte sur le site, puis lance `.venv/Scripts/python -m web --admin TonPseudo`. L'accueil propose alors une partie de test avec des robots, où tu joues à la place de chacun, choisis les rôles et déclenches les ordres. Rien n'est compté dans les scores. Les droits d'admin ne se donnent que depuis ce PC et ne montrent rien des vraies parties.
 - Par défaut, le site n'est visible que depuis ce PC. Pour y inviter des amis, il faut un tunnel HTTPS (par exemple Tailscale Funnel) vers ce port.
 - Les scores du site sont dans `SITE_DB_PATH`, séparés de ceux du bot.
 - Windows peut masquer les notifications pendant un jeu en plein écran ; la voix, elle, passe toujours.

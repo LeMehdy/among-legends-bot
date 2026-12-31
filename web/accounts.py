@@ -24,6 +24,7 @@ class AccountError(Exception):
 class Account:
     id: int
     name: str
+    admin: bool = False
 
 
 def _hash_password(password: str, salt: bytes) -> bytes:
@@ -52,6 +53,7 @@ class Accounts:
             await self._db.execute("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, lookup TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, password BLOB NOT NULL)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, expires_at REAL NOT NULL)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            await self._db.execute("CREATE TABLE IF NOT EXISTS admins(account_id INTEGER PRIMARY KEY)")
             code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
             await self._db.execute("INSERT OR IGNORE INTO site_settings VALUES('invite_code',?)", (code,))
             await self._db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
@@ -59,6 +61,16 @@ class Accounts:
 
     async def invite_code(self) -> str:
         return (await (await self._db.execute("SELECT value FROM site_settings WHERE key='invite_code'")).fetchone())[0]
+
+    async def make_admin(self, name: str) -> str:
+        """Donne les droits d'admin. Appelé seulement depuis ce PC (python -m web --admin), jamais par le site."""
+        row = await (await self._db.execute("SELECT id,name FROM accounts WHERE lookup=?", (clean_name(name).casefold(),))).fetchone()
+        if row is None:
+            raise AccountError(f"Aucun compte ne s'appelle « {name} ». Crée-le d'abord sur le site.")
+        async with self._lock:
+            await self._db.execute("INSERT OR IGNORE INTO admins VALUES(?)", (row["id"],))
+            await self._db.commit()
+        return row["name"]
 
     # ── Limite d'essais ──────────────────────────────────────────────────
     def _check_attempts(self, key: str) -> None:
@@ -109,8 +121,8 @@ class Accounts:
         return token
 
     async def by_token(self, token: str) -> Account | None:
-        row = await (await self._db.execute("SELECT a.id,a.name FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?", (_token_hash(token), time.time()))).fetchone()
-        return Account(row["id"], row["name"]) if row else None
+        row = await (await self._db.execute("SELECT a.id,a.name,a.id IN (SELECT account_id FROM admins) admin FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?", (_token_hash(token), time.time()))).fetchone()
+        return Account(row["id"], row["name"], bool(row["admin"])) if row else None
 
     async def close_session(self, token: str) -> None:
         async with self._lock:

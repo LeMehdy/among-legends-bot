@@ -64,13 +64,13 @@ function ready() {
 }
 
 // Messages du salon, du plus récent au plus ancien. Chacun n'est annoncé qu'une fois, même après une coupure.
-export function receive(room, messages) {
+export function receive(room, messages, quiet = false) {
   latest = messages[0] || null;
   $("replay").hidden = !armed || !latest;
   if (!armed) return;
   const fresh = messages.filter(m => m.id > (heard[room] || 0) && m.age < FRESH).reverse();
   if (messages.length) { heard[room] = messages[0].id; keep(); }
-  if (!fresh.length) return;
+  if (!fresh.length || quiet) return;
   chime();
   for (const message of fresh) { notify(message); speak(message.text); }
 }

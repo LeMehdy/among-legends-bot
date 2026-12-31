@@ -46,6 +46,7 @@ class Client:
     account: Account
     token: str
     room: str | None  # None : page d'accueil
+    viewer: int = 0  # joueur affiché : soi-même, ou un joueur simulé dans sa partie de test
 
 
 class Site:
@@ -100,22 +101,44 @@ class Site:
                 LOGGER.exception("Salon %s : minuteur en échec", room.code)
 
     # ── Salons ───────────────────────────────────────────────────────────
-    async def create_room(self, account: Account, game_id: str) -> Room:
+    async def create_room(self, account: Account, game_id: str, test: bool = False) -> Room:
         if game_id not in GAMES:
             raise ActionError("Ce jeu n'existe pas.")
+        if test and not account.admin:
+            raise ActionError("Les parties de test sont réservées à l'admin.")
         if sum(r.creator_id == account.id and not r.game.finished for r in self.rooms.values()) >= MAX_ROOMS_PER_HOST:
             raise ActionError("Tu as déjà plusieurs salons ouverts. Termine ou annule-en un d'abord.")
         code = next(c for c in iter(lambda: "".join(secrets.choice(INVITE_ALPHABET) for _ in range(5)), None) if c not in self.rooms)
         now = self.clock()
         room = self.rooms[code] = Room(code, account.id, GAMES[game_id].create(account.id, account.name, self.storage), now)
+        if test:
+            room.game.test = True
+            room.game.add_simulated_players()
         async with room.lock:
             await self._changed(room, now)
         return room
 
-    async def act(self, room: Room, account: Account, action_id: str, data: dict[str, Any]) -> None:
+    def open_room(self, code: str | None, account: Account) -> Room | None:
+        """Le salon demandé. Une partie de test n'existe que pour l'admin qui l'a créée."""
+        room = self.rooms.get(code or "")
+        if room is None or (room.game.test and not (account.admin and room.creator_id == account.id)):
+            return None
+        return room
+
+    def viewer(self, room: Room, account: Account, wanted: Any) -> int:
+        """Joueur incarné : toujours soi-même, sauf dans une partie de test."""
+        if room.game.test and isinstance(wanted, str) and wanted in {str(p["id"]) for p in room.game.view(account.id, self.clock())["players"]}:
+            return int(wanted)
+        return account.id
+
+    async def act(self, room: Room, account: Account, action_id: str, data: dict[str, Any], wanted: Any = None, tool: bool = False) -> None:
         async with room.lock:
             now = self.clock()
-            await room.game.act(account.id, account.name, action_id, data, now)
+            user_id = self.viewer(room, account, wanted)
+            if tool and room.game.test:
+                await room.game.act_test(user_id, action_id, data, now)
+            else:
+                await room.game.act(user_id, account.name, action_id, data, now)
             await self._changed(room, now)
 
     async def _changed(self, room: Room, now: float) -> None:
@@ -142,17 +165,19 @@ class Site:
         now = self.clock()
         if client.room is None:
             # Les salons à rejoindre d'abord, les parties finies en dernier.
-            shown = sorted((r for r in self.rooms.values() if not r.game.cancelled), key=lambda r: (r.game.finished, not r.game.summary()["open"], -r.touched_at))
-            rooms = [{"code": r.code, "game": r.game.game_name, **r.game.summary()} for r in shown]
+            shown = sorted((r for r in self.rooms.values() if not r.game.cancelled and self.open_room(r.code, client.account)), key=lambda r: (r.game.finished, not r.game.summary()["open"], -r.touched_at))
+            rooms = [{"code": r.code, "game": r.game.game_name, "test": r.game.test, **r.game.summary()} for r in shown]
             return {"type": "home", "rooms": rooms, "games": [{"id": g.game_id, "name": g.game_name} for g in GAMES.values()]}
-        room = self.rooms.get(client.room)
+        room = self.open_room(client.room, client.account)
         if room is None:
             return {"type": "gone"}
         online = {c.account.id for c in self.clients if c.room == room.code}
-        view = room.game.view(client.account.id, now)
+        view = room.game.view(client.viewer, now)
         for player in view["players"]:
-            player["online"] = player["id"] in online
-        return {"type": "room", "code": room.code, "game": room.game.game_name, "messages": room.game.inbox(client.account.id, now), **view}
+            player["online"] = player["id"] in online or player["id"] < 0
+        if room.game.test:
+            view["test"] = {"viewing": client.viewer, "actions": room.game.test_actions(client.viewer, now)}
+        return {"type": "room", "code": room.code, "game": room.game.game_name, "messages": room.game.inbox(client.viewer, now), **view}
 
     async def publish(self, room: Room) -> None:
         await asyncio.gather(*(self._send(c) for c in list(self.clients) if c.room in (None, room.code)))
@@ -198,20 +223,21 @@ class Site:
 
     async def me(self, request):
         account = await self.account(request)
-        return web.json_response({"name": account.name, "invite": await self.accounts.invite_code()})
+        return web.json_response({"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code()})
 
     async def post_room(self, request):
         account = await self.account(request)
-        room = await self.create_room(account, (await body(request, "game"))["game"])
+        data = await body(request, "game")
+        room = await self.create_room(account, data["game"], data.get("test") is True)
         return web.json_response({"code": room.code})
 
     async def post_action(self, request):
         account = await self.account(request)
-        room = self.rooms.get(request.match_info["code"])
+        room = self.open_room(request.match_info["code"], account)
         if room is None:
             raise ActionError("Ce salon n'existe plus.")
         data = await body(request, "action")
-        await self.act(room, account, data["action"], data.get("data") if isinstance(data.get("data"), dict) else {})
+        await self.act(room, account, data["action"], data.get("data") if isinstance(data.get("data"), dict) else {}, data.get("as"), data.get("tool") is True)
         return web.json_response({})
 
     async def scores(self, request):
@@ -225,7 +251,9 @@ class Site:
         account = await self.account(request)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1024)
         await ws.prepare(request)
-        client = Client(ws, account, request.cookies[COOKIE], request.query.get("room") or None)
+        client = Client(ws, account, request.cookies[COOKIE], request.query.get("room") or None, account.id)
+        if room := self.open_room(client.room, account):
+            client.viewer = self.viewer(room, account, request.query.get("as"))
         self.clients.add(client)
         try:
             await self._announce(client)

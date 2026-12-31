@@ -39,6 +39,22 @@ def action(action_id: str, label: str, *, kind="plain", note=None, confirm=None,
     return {"id": action_id, "label": label, "kind": kind, "note": note, "confirm": confirm, "fields": list(fields)}
 
 
+def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, Any]) -> dict[str, str]:
+    """Réponses nettoyées d'une action proposée au joueur. Ce qui n'est pas proposé est refusé."""
+    found = next((item for item in offered if item["id"] == action_id), None)
+    if found is None:
+        raise ActionError("Cette action n'est plus disponible.")
+    values = {}
+    for item in found["fields"]:
+        value = data.get(item["name"])
+        if not isinstance(value, str) or not value.strip():
+            raise ActionError(f"Il manque une réponse : {item['label']}")
+        if item["type"] == "select" and value not in [key for key, _ in item["options"]]:
+            raise ActionError(f"Réponse inconnue : {item['label']}")
+        values[item["name"]] = value.strip()
+    return values
+
+
 class RoomGame(ABC):
     game_id: str
     game_name: str
@@ -46,6 +62,7 @@ class RoomGame(ABC):
     def __init__(self) -> None:
         self.messages: list[Message] = []
         self._next_message = 1
+        self.test = False  # partie de test d'un admin : joueurs simulés (identifiants négatifs), scores jamais enregistrés
 
     def tell(self, user_id: int, title: str, text: str, now: float) -> None:
         """Adresse un message secret à un joueur."""
@@ -98,6 +115,16 @@ class RoomGame(ABC):
     @abstractmethod
     def dump(self) -> dict[str, Any]:
         """État complet, compatible JSON, pour survivre à un redémarrage."""
+
+    def test_actions(self, user_id: int, now: float) -> list[dict[str, Any]]:
+        """Outils réservés aux parties de test, en plus des actions du joueur affiché."""
+        return []
+
+    async def act_test(self, user_id: int, action_id: str, data: dict[str, Any], now: float) -> None:
+        raise ActionError("Ce jeu n'a pas d'outils de test.")
+
+    def add_simulated_players(self) -> None:
+        """Complète le salon d'une partie de test."""
 
     @classmethod
     @abstractmethod

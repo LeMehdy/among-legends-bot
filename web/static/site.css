@@ -36,6 +36,8 @@ ul.plain li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseli
 dl { margin: 0; display: grid; gap: 8px; } dt { font-size: 14px; color: var(--muted); } dd { margin: 0; white-space: pre-line; }
 .dot::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--line); margin-right: 8px; }
 .dot.on::before { background: var(--good); }
+.test { border: 1px dashed var(--muted); border-radius: var(--radius); padding: 18px; }
+.tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; align-items: start; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; } tr.me { font-weight: 700; }

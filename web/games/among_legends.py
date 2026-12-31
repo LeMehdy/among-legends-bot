@@ -13,7 +13,7 @@ import yaml
 from game.achievements import achievements_to_unlock, load_achievements
 from game.engine import DoubleFaceSwitch, DroidOrder, Game, GameConfig, GameError, Phase, ThiefUnmasked, dump_game, load_game, parse_config
 from game.texts import EmbedSpec, Texts, event_spec, role_dm_spec, side_options, spectator_reveal_spec, vote_options
-from web.rooms import ActionError, RoomGame, action, field
+from web.rooms import ActionError, RoomGame, action, check_action, field
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger(__name__)
@@ -66,6 +66,7 @@ class AmongLegends(RoomGame):
         self.unlocked: list[str] = []
         self.last_nudge = 0.0
         self.catching_up = False
+        self.later: list[list] = []  # messages d'essai programmés : [heure, joueur]
 
     @classmethod
     def create(cls, host_id, host_name, storage):
@@ -75,13 +76,14 @@ class AmongLegends(RoomGame):
 
     # ── Sauvegarde ───────────────────────────────────────────────────────
     def dump(self):
-        return {"game": dump_game(self.game), "messages": self.dump_messages(), "recorded": self.recorded, "unlocked": self.unlocked}
+        return {"game": dump_game(self.game), "messages": self.dump_messages(), "recorded": self.recorded, "unlocked": self.unlocked, "test": self.test, "later": self.later}
 
     @classmethod
     def load(cls, data, storage):
         room = cls(load_game(load_site_config(), data["game"]), storage, Texts.load(ROOT / "config" / "mj.yaml"))
         room.load_messages(data["messages"])
         room.recorded, room.unlocked, room.catching_up = data["recorded"], data["unlocked"], True
+        room.test, room.later = data.get("test", False), data.get("later", [])
         return room
 
     @property
@@ -117,7 +119,7 @@ class AmongLegends(RoomGame):
     def _players(self):
         game, rows = self.game, []
         for p in game.players:
-            tags = ["Hôte"] if p.user_id == game.host_id else []
+            tags = ["Hôte"] if p.user_id == game.host_id else ["Simulé"] if p.user_id < 0 else []
             if game.phase in (Phase.DEBATE, Phase.VOTE):
                 tags.append("Objectif déclaré" if p.user_id in game._objectives else "Objectif à déclarer")
             if game.phase is Phase.VOTE:
@@ -242,17 +244,7 @@ class AmongLegends(RoomGame):
     # ── Actions ──────────────────────────────────────────────────────────
     async def act(self, user_id, name, action_id, data, now):
         # L'écran d'un joueur ne propose que ce qu'il a le droit de faire : la même liste sert de contrôle.
-        offered = {item["id"]: item for item in self._actions(user_id, now)}
-        if action_id not in offered:
-            raise ActionError("Cette action n'est plus disponible.")
-        values = {}
-        for item in offered[action_id]["fields"]:
-            value = data.get(item["name"])
-            if not isinstance(value, str) or not value.strip():
-                raise ActionError(f"Il manque une réponse : {item['label']}")
-            if item["type"] == "select" and value not in [key for key, _ in item["options"]]:
-                raise ActionError(f"Réponse inconnue : {item['label']}")
-            values[item["name"]] = value.strip()
+        values = check_action(self._actions(user_id, now), action_id, data)
         try:
             await getattr(self, "_do_" + action_id)(user_id, name, values, now)
         except GameError as error:
@@ -343,6 +335,9 @@ class AmongLegends(RoomGame):
         """Enregistre les scores. En cas d'échec, les joueurs gardent un bouton pour réessayer."""
         if self.recorded:
             return
+        if self.test:
+            self.recorded = True  # rien ne va au classement
+            return
         results = self.game.compute_results()
         ended = dt.datetime.fromtimestamp(now, dt.timezone.utc)
         self.recorded = True  # avant l'attente : deux clics ne doivent pas compter la partie deux fois
@@ -371,11 +366,89 @@ class AmongLegends(RoomGame):
             # Après une coupure, seul le dernier événement de chaque sorte compte encore.
             events = list({(type(event), event.recipient_id): event for event in events}.values())
             self.catching_up = False
+        due = [uid for at, uid in self.later if at <= now]
+        self.later = [row for row in self.later if row[0] > now]
+        for user_id in due:
+            self.tell(user_id, "🔊 Message d'essai", "Si tu m'entends, la voix marche pendant ta partie.", now)
         for event in events:
             self._tell_event(event, now)
             if isinstance(event, (DroidOrder, DoubleFaceSwitch)):
                 self.game.mark_received(event, now)
-        return bool(events)
+        return bool(events or due)
+
+    # ── Parties de test ──────────────────────────────────────────────────
+    def add_simulated_players(self):
+        for number in range(1, self.game.config.rules.player_count - len(self.game.players) + 1):
+            self.game.join(-number, f"Robot {number}")
+
+    def test_actions(self, user_id, now):
+        game, phase, out = self.game, self.game.phase, []
+        names = [(p.user_id, p.name) for p in game.players]
+        if phase in (Phase.ROLES_ASSIGNED, Phase.IN_GAME):
+            if not game._stolen:
+                roles = [(key, role.name) for key, role in game.config.roles.items() if role.enabled]
+                out.append(action("role", "Donner ce rôle", note="Si un autre joueur l'a déjà, ils échangent.", fields=[field("role", f"Rôle de {game.player(user_id).name}", roles, game.player(user_id).role_id)]))
+            out.append(action("puppet", "Activer la quête bonus", fields=[field("puppeteer", "Marionnettiste", names, str(game.puppeteer_id)), field("puppet", "Marionnette", names, str(game.puppet_id))]))
+        if phase is Phase.IN_GAME:
+            for role_id, action_id, label in (("droide", "droid", "Envoyer un ordre au Droïde"), ("double_face", "switch", "Faire changer de camp Double-face")):
+                if holder := game._holder(role_id):
+                    out.append(action(action_id, label, note=f"C'est {holder.name} qui le reçoit."))
+            out.append(action("skip", "Avancer le temps", fields=[field("minutes", "Durée", [(m, f"{m} minutes") for m in (1, 5, 15, 30)], "5")]))
+        if phase in (Phase.DEBATE, Phase.VOTE):
+            out.append(action("robots", "Faire répondre les robots", note="Ils déclarent leur objectif, et votent au hasard si le vote est ouvert."))
+        if phase is not Phase.RESULTS:
+            out.append(action("sound", "Programmer un message d'essai", note="Pour vérifier la voix et la notification pendant une vraie partie de LoL.",
+                              fields=[field("delay", "Quand", [("0", "Maintenant"), ("30", "Dans 30 secondes"), ("120", "Dans 2 minutes"), ("360", "Dans 6 minutes")], "30")]))
+        return out
+
+    async def act_test(self, user_id, action_id, data, now):
+        if not self.test:
+            raise ActionError("Ces outils sont réservés aux parties de test.")
+        values, game = check_action(self.test_actions(user_id, now), action_id, data), self.game
+        if action_id == "role":
+            self._give_role(user_id, values["role"])
+        elif action_id == "puppet":
+            if values["puppeteer"] == values["puppet"]:
+                raise ActionError("Choisis deux joueurs différents.")
+            game._puppeteer_id, game._puppet_id = int(values["puppeteer"]), int(values["puppet"])
+        elif action_id == "droid":
+            game._droid_times[game._due_index["droide"]] = now - game.started_at
+        elif action_id == "switch":
+            game._double_times[game._due_index["double_face"]] = now - game.started_at
+        elif action_id == "skip":
+            game.started_at -= int(values["minutes"]) * 60
+            self.catching_up = True  # un seul message par sorte, pas toute la file
+        elif action_id == "robots":
+            self._robots_answer()
+        elif action_id == "sound":
+            self.later.append([now + int(values["delay"]), user_id])
+        self.tick(now)
+
+    def _give_role(self, user_id, role_id):
+        game, player = self.game, self.game.player(user_id)
+        if other := next((p for p in game.players if p.role_id == role_id and p is not player), None):
+            other.role_id = player.role_id
+        player.role_id = role_id
+        for p in game.players:
+            p.initial_role_id = p.role_id
+            needs_target = game.config.roles[p.role_id].target == "other_player"
+            if not needs_target:
+                p.target_id = None
+            elif p.target_id is None:
+                p.target_id = random.choice([uid for uid, _ in self._others(p.user_id)])
+        self.catching_up = True
+
+    def _robots_answer(self):
+        game = self.game
+        for p in game.players:
+            if p.user_id >= 0:
+                continue
+            if p.user_id not in game._objectives:
+                game.declare_objective(p.user_id, random.random() < 0.5)
+            if game.phase is Phase.VOTE and p.user_id not in game._votes:
+                guesses = {uid: random.choice(roles)[0] for uid, _, roles in vote_options(game, p.user_id, game.config)}
+                question, players = side_options(game, p.user_id, self.texts)
+                game.submit_vote(p.user_id, guesses, random.choice(players)[0] if question else None)
 
     # ── Page des scores ──────────────────────────────────────────────────
     @classmethod

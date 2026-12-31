@@ -131,3 +131,115 @@ async def test_bad_actions_are_refused_politely(world, payload):
     _, created = await nox.post("/api/rooms", game="among-legends")
     response = await nox.client.post(f"/api/rooms/{created['code']}/act", json=payload, headers=nox.headers)
     assert response.status == 400 and (await response.json())["error"]
+
+
+# ── Admin et parties de test ─────────────────────────────────────────────
+
+async def admin_room(world):
+    site, player, clock, storage = world
+    boss = await player("Boss")
+    await site.accounts.make_admin("boss")
+    status, created = await boss.post("/api/rooms", game="among-legends", test=True)
+    assert status == 200
+    path = f"/api/rooms/{created['code']}/act"
+
+    async def act(action, tool=False, who=None, **data):
+        status, answer = await boss.post(path, action=action, tool=tool, data=data, **({"as": str(who)} if who else {}))
+        assert status == 200, answer
+    return boss, created["code"], act
+
+
+async def test_only_an_admin_can_open_a_test_game(world):
+    site, player, *_ = world
+    nox = await player("Nox")
+    assert (await nox.post("/api/rooms", game="among-legends", test=True))[0] == 400
+    assert not (await (await nox.client.get("/api/me")).json())["admin"] and not site.rooms
+
+
+async def test_a_test_game_is_invisible_to_everyone_else(world):
+    site, player, *_ = world
+    _, code, _ = await admin_room(world)
+    nox = await player("Nox")
+    assert (await last(await nox.ws()))["rooms"] == []
+    assert (await last(await nox.ws(code)))["type"] == "gone"
+    assert (await nox.post(f"/api/rooms/{code}/act", action="skip", tool=True, data={"minutes": "5"}))[0] == 400
+
+
+async def test_admin_gets_no_power_in_a_real_game(world):
+    site, player, *_ = world
+    boss, _, _ = await admin_room(world)
+    others = [await player(name) for name in ("Nox", "Lila", "Sam", "Kiwi", "Max")]
+    _, created = await others[0].post("/api/rooms", game="among-legends")
+    path = f"/api/rooms/{created['code']}/act"
+    for p in others[1:]:
+        await p.post(path, action="join")
+    await others[0].post(path, action="draw")
+    victim = str(site.rooms[created["code"]].game.game.players[1].user_id)
+    ws = await boss.client.ws_connect(f"/ws?room={created['code']}&as={victim}", headers=boss.headers)
+    state = await last(ws)
+    assert state["cards"] == [] and state["messages"] == [] and "test" not in state
+    for tool in (True, False):
+        assert (await boss.post(path, action="start", tool=tool, **{"as": victim}))[0] == 400
+    assert (await boss.post(path, action="role", tool=True, data={"role": "droide"}, **{"as": victim}))[0] == 400
+
+
+async def test_admin_plays_every_feature_alone_without_touching_scores(world):
+    site, _, clock, storage = world
+    boss, code, act = await admin_room(world)
+    room = site.rooms[code].game
+    game = room.game
+    me = game.host_id
+
+    def inbox(uid): return room.inbox(uid, clock[0])
+    await act("draw")
+    await act("role", tool=True, role="droide")
+    await act("role", tool=True, who=-1, role="voleur")
+    await act("role", tool=True, who=-2, role="double_face")
+    await act("puppet", tool=True, puppeteer="-3", puppet=str(me))
+    await act("start")
+    await act("droid", tool=True)
+    assert inbox(me)[0]["title"] == "🤖 Nouvel ordre"
+    before = len(inbox(-2))
+    await act("switch", tool=True)
+    assert len(inbox(-2)) == before + 1
+    await act("order", who=-3, text="Dis banane")
+    assert inbox(me)[0]["text"] == "Dis banane"
+    await act("steal", who=-1, target=str(me))
+    await act("accuse", suspect="-1")
+    await act("curse", curse=game.pending_curses(me)[0])
+    assert "Maudit" in inbox(-1)[0]["text"]
+    await act("skip", tool=True, minutes="15")
+    await act("sound", tool=True, delay="30")
+    clock[0] += 31
+    await site.tick()
+    assert any(m["title"] == "🔊 Message d'essai" for m in inbox(me))
+    await act("finish")
+    await act("result", won="loss")
+    await act("start_vote")
+    await act("robots", tool=True)
+    assert game.missing_voters() == [me] == game.missing_declarations()
+    ws = await boss.client.ws_connect(f"/ws?room={code}&as=-1", headers=boss.headers)
+    state = await last(ws)
+    assert state["test"]["viewing"] == -1 and "Maudit" in state["cards"][0]["title"]
+    await act("results")
+    assert len(room.view(me, clock[0])["scores"]) == 5
+    assert await storage.history() == [] and await storage.leaderboard() == []
+
+    again = Site(storage, lambda: clock[0])
+    await again.start()
+    assert again.rooms[code].game.test
+
+
+async def test_every_role_can_be_tested(world):
+    site, _, clock, _ = world
+    _, code, act = await admin_room(world)
+    await act("draw")
+    await act("start")
+    game = site.rooms[code].game.game
+    for role_id, role in game.config.roles.items():
+        if role.enabled:
+            await act("role", tool=True, role=role_id)
+            assert game.player(game.host_id).role_id == role_id
+            assert len({p.role_id for p in game.players}) == 5
+            for p in game.players:
+                assert (p.target_id is not None) == (p.role_id == "romeo") and p.target_id != p.user_id

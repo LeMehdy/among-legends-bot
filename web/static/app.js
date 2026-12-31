@@ -2,7 +2,7 @@
 import * as alerts from "./alerts.js";
 
 const $ = id => document.getElementById(id);
-let me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {};
+let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {};
 
 // ── Outils ───────────────────────────────────────────────────────────────
 function el(tag, props = {}, ...children) {
@@ -76,12 +76,14 @@ function drawLogin(signup = false) {
 function drawHome() {
   if (!$("rooms")) {
     $("main").replaceChildren(el("section", { class: "stack" }, el("h1", {}, "Salons"), el("div", { id: "rooms", class: "stack" })),
-      el("section", { class: "stack" }, el("h2", {}, "Lancer un jeu"), el("div", { id: "games", class: "row" })),
+      el("section", { class: "stack" }, el("h2", {}, "Lancer un jeu"), el("div", { id: "games", class: "row" })), el("section", { id: "tests", class: "stack" }),
       el("section", { class: "stack" }, el("h2", {}, "Inviter un ami"), el("p", {}, "Pour créer son compte, il lui faut ce code : ", el("code", {}, me.invite))));
     drawn = {};
   }
+  zone("tests", me.admin ? state.games : null, games => games && [el("h2", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
+    el("div", { class: "row" }, games.map(game => el("button", { onclick: run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id, test: true })).code}`; }) }, `Tester ${game.name}`)))]);
   zone("rooms", state.rooms, rooms => rooms.length ? rooms.map(room => el("div", { class: "panel" },
-    el("h3", {}, `${room.game} · ${room.phase}`), el("p", { class: "muted" }, `${room.players.join(", ")} (${room.players.length}/${room.size})`),
+    el("h3", {}, `${room.test ? "Test · " : ""}${room.game} · ${room.phase}`), el("p", { class: "muted" }, `${room.players.join(", ")} (${room.players.length}/${room.size})`),
     el("div", { class: "row" }, el("button", { class: room.open ? "primary" : null, onclick: () => { location.hash = `#/salon/${room.code}`; } }, "Ouvrir")))) : el("p", { class: "muted" }, "Aucun salon ouvert. Lance un jeu, tes amis le verront ici."));
   zone("games", state.games, games => games.map(game => el("button", { class: "primary", onclick: run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id })).code}`; }) }, game.name)));
 }
@@ -89,12 +91,13 @@ function drawHome() {
 // ── Salon ────────────────────────────────────────────────────────────────
 function drawRoom() {
   if (!$("room-head")) {
-    $("main").replaceChildren(el("div", { id: "room-head", class: "stack" }), el("div", { id: "latest", class: "stack" }), el("div", { id: "results", class: "stack" }),
+    $("main").replaceChildren(el("div", { id: "room-head", class: "stack" }), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "latest", class: "stack" }), el("div", { id: "results", class: "stack" }),
       el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "cards", class: "stack" })),
         el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }))));
     drawn = {};
   }
   const secret = alerts.isHidden();
+  zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
     el("h1", {}, `${game} · ${phase}`), el("p", { class: "muted" }, intro), timed && el("p", { id: "clock" })]);
   clock();
@@ -102,21 +105,27 @@ function drawRoom() {
   zone("players", [state.players, state.size], ([players, size]) => [el("h2", {}, `Joueurs (${players.length}/${size})`), el("ul", { class: "plain" }, players.map(p =>
     el("li", {}, el("span", { class: p.online ? "dot on" : "dot", title: p.online ? "Page ouverte" : "Page fermée" }, p.name), el("span", { class: "muted" }, [...p.tags, ...(p.online ? [] : ["Absent"])].join(" · ")))))]);
   zone("cards", state.cards, cards => secret ? null : cards.map(card => el("article", { class: "panel" }, el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields))));
-  zone("actions", state.actions, actions => secret ? null : actions.map(drawAction));
+  zone("actions", state.actions, actions => secret ? null : actions.map(a => drawAction(a)));
   zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && [el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))]);
   zone("results", [state.scores, state.table, state.notes], drawResults);
 }
 
 const fields = rows => rows.length > 0 && el("dl", {}, rows.map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value))));
 
-function drawAction(action) {
-  const code = state.code;
+function drawTest(test, players) {
+  const show = el("select", { onchange: event => { location.hash = `#/salon/${state.code}/${event.target.value}`; } }, players.map(([id, name]) => el("option", { value: id }, name)));
+  show.value = test.viewing;
+  return el("section", { class: "test stack" }, el("h2", {}, "Outils de test"), el("label", {}, "Jouer à la place de", show), el("div", { class: "tools" }, test.actions.map(a => drawAction(a, true))));
+}
+
+function drawAction(action, tool = false) {
+  const code = state.code, viewer = as;
   const send = run(async event => {
     if (action.confirm && !confirm(action.confirm)) return;
-    await api(`/api/rooms/${code}/act`, { action: action.id, data: Object.fromEntries(new FormData(event.target)) });
+    await api(`/api/rooms/${code}/act`, { action: action.id, as: viewer, tool, data: Object.fromEntries(new FormData(event.target)) });
     if (action.fields.some(f => f.type === "text")) event.target.reset();
   });
-  return el("form", { "data-id": action.id, class: action.fields.length ? "panel" : null, onsubmit: send },
+  return el("form", { "data-id": (tool ? "test-" : "") + action.id, class: action.fields.length ? "panel" : null, onsubmit: send },
     action.fields.length > 0 && el("div", { class: action.fields.length > 1 ? "fields" : "stack" }, action.fields.map(f => el("label", {}, f.label, drawField(action, f)))),
     action.note && el("p", { class: "muted" }, action.note), el("div", { class: "row" }, el("button", { class: action.kind }, action.label)));
 }
@@ -173,7 +182,7 @@ function disconnect() {
 }
 
 function connect(room) {
-  const ws = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?room=${encodeURIComponent(room)}`);
+  const ws = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?room=${encodeURIComponent(room)}${as ? `&as=${as}` : ""}`);
   ws.onmessage = event => {
     if (ws !== socket) return;
     if (lostSaid) alerts.announce("Connexion revenue.");
@@ -201,7 +210,7 @@ function draw() {
     disconnect();
     $("main").replaceChildren(el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée ou oubliée trop longtemps."), el("p", {}, el("a", { href: "#/" }, "Voir les salons")));
   } else if (state.type === "home") drawHome();
-  else { drawRoom(); alerts.receive(state.code, state.messages); }
+  else { drawRoom(); alerts.receive(`${state.code}/${as || ""}`, state.messages, quiet); quiet = false; }
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────
@@ -210,14 +219,16 @@ function route() {
   fail();
   state = null; drawn = {};
   $("top").hidden = !me;
-  const room = me && location.hash.match(/^#\/salon\/(\w+)$/)?.[1];
+  const room = me && location.hash.match(/^#\/salon\/(\w+)(?:\/(-?\d+))?$/);
   $("sound").hidden = !room;
   $("main").replaceChildren();
   if (!me) return drawLogin();
   $("me").textContent = me.name;
   for (const link of document.querySelectorAll("nav a")) link.toggleAttribute("aria-current", link.hash === (location.hash || "#/"));
   if (location.hash === "#/scores") return drawScores().catch(error => fail(error.message));
-  connect(room || "");
+  as = room?.[2] || null;
+  quiet = as !== null; // changer de joueur simulé ne relit pas ses anciens messages
+  connect(room?.[1] || "");
 }
 
 async function start() {
