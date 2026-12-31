@@ -156,6 +156,7 @@ class GameCog(commands.Cog):
                 continue
             if await self.send_dm(user_id, embed=to_embed(event_spec(event, self.texts))):
                 self.dm_retry_at.pop(user_id, None)
+                game.mark_received(event, time.time())
                 if event in game.pending:
                     game.pending.remove(event)
                 await self.save()
@@ -274,6 +275,8 @@ class GameCog(commands.Cog):
             if curses:
                 await interaction.followup.send(self.curse_prompt(curses), view=CurseView(self, player_id, curses), ephemeral=True)
             if waiting:
+                for event in waiting:
+                    self.game.mark_received(event, time.time())
                 self.game.pending = [event for event in self.game.pending if event not in waiting]
                 await self.save()
         except GameError as error:
@@ -384,7 +387,10 @@ class GameCog(commands.Cog):
     async def publish_results(self, interaction, force=False):
         """Calcule, sauvegarde et publie le récapitulatif."""
         await interaction.response.defer(ephemeral=True)
+        riot = self.bot.get_cog("RiotCog")
         try:
+            if riot:
+                riot.apply_verdicts(self.game, force)
             self.game.show_results(force=force)
         except GameError as error:
             await self.error(interaction, self.say("missing", error=error))
@@ -400,6 +406,8 @@ class GameCog(commands.Cog):
         await self.refresh_panel()
         await self.channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
         await self.channel.send(embed=to_embed(votes_spec(self.game, self.config, self.texts)))
+        if riot and (verified := riot.recap_embed(self.game)):
+            await self.channel.send(embed=verified)
         if saved:
             try:
                 definitions = {item["id"]: item for item in load_achievements(ROOT / "config" / "achievements.yaml")}

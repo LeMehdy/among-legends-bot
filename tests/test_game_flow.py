@@ -8,7 +8,7 @@ import pytest
 from discord.ext import commands
 
 from game.cog import CurseView, GameCog, AccuseView
-from game.engine import DroidOrder, Phase
+from game.engine import DroidOrder, Game, Phase
 from game.storage import Storage
 
 
@@ -289,3 +289,16 @@ async def test_pending_events_survive_restart_and_show_in_my_role(env):
     mine = Interaction(1)
     await env.cog.panel_view.my_role(mine)
     assert mine.replies[0].embeds[-1].description == "Va au drake" and game.pending == []
+
+
+async def test_reception_time_of_orders_is_saved(env):
+    game = env.cog.game = Game(env.cog.config, 1)
+    for uid in range(1, 6):
+        game.join(uid, f"J{uid}")
+    game.phase, game.started_at = Phase.IN_GAME, time.time() - 600
+    env.cog.channel, env.cog.panel_message = env.channel, env.channel.panel
+    game._timeline.append((300.0, "droide", {"player": "J1", "order": "Danse"}))
+    game.pending.append(DroidOrder(1, "Danse", "Danse"))
+    await env.cog.flush_pending()
+    saved = (await env.storage.load_active_game())["game"]["timeline"]
+    assert saved[0][2]["received"] == pytest.approx(600, abs=5)

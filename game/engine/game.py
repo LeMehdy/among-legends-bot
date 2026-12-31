@@ -69,6 +69,19 @@ class Game:
         """Événements secrets horodatés depuis le début de la partie."""
         return sorted(((s, k, dict(d)) for s, k, d in self._timeline), key=lambda row: row[0])
 
+    def mark_received(self, event, now: float) -> None:
+        """Note quand le joueur a vraiment reçu un ordre ou un changement de camp (MP retardé, bot coupé)."""
+        if isinstance(event, DroidOrder):
+            kind, key, value = "droide", "order", event.order
+        elif isinstance(event, DoubleFaceSwitch):
+            kind, key, value = "double_face", "allegiance", event.allegiance
+        else:
+            return
+        for _, row_kind, data in reversed(self._timeline):
+            if row_kind == kind and data[key] == value and "received" not in data:
+                data["received"] = max(0.0, now - self.started_at)
+                return
+
     def join(self, user_id: int, name: str) -> Player:
         if self.phase is not Phase.LOBBY:
             raise GameError("Le lobby est fermé.")
