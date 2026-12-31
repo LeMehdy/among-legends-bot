@@ -1,16 +1,18 @@
 // Affiche ce que le serveur décrit. Aucune règle de jeu ici : un nouveau jeu n'a pas besoin de toucher à ce fichier.
 import * as alerts from "./alerts.js";
+import { createBomb } from "./bomb.js";
 import { createDial } from "./dial.js";
 import { ask, calmMotion, el } from "./dom.js";
 import { GAMES } from "./games.js";
 import { createLadder, drawReveal } from "./ladder.js";
 import { createPicker } from "./picker.js";
+import { createQuiz } from "./quiz.js";
 import { closeWheel, moodWheel, pop } from "./react.js";
 import { RULES } from "./rules.js";
 import { createSlots } from "./slots.js";
 
 const $ = id => document.getElementById(id);
-let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
+let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, bomb = null, quiz = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
 try { seat = JSON.parse(sessionStorage.seat || "null"); } catch { /* stockage bloqué */ }
 
 // ── Outils ───────────────────────────────────────────────────────────────
@@ -196,14 +198,14 @@ async function drawBest() {
 function drawRoom() {
   if (!$("room-head")) {
     clear(el("section", { id: "scene" }, el("div", { id: "room-head" }), el("div", { id: "latest", "aria-live": "polite" }), el("div", { id: "players" }), el("div", { id: "crew", class: "row" })), el("div", { id: "sound-slot", class: "slot" }),
-      ...["results", "picker", "sheet", "dial", "ladder", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
+      ...["results", "picker", "sheet", "dial", "ladder", "bomb", "quiz", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : $("sound-slot")).append($("sound"));
-    drawn = {}; dial = null; picker = null; ladder = null; shownSheet = undefined; met = new Set(state.players.map(p => p.id));
+    drawn = {}; dial = null; picker = null; ladder = null; bomb = null; quiz = null; shownSheet = undefined; met = new Set(state.players.map(p => p.id));
   }
   const secret = alerts.isHidden(), waiting = state.phase === "Lobby", chosen = state.actions.find(a => a.fields.some(f => f.look === "map"));
   setWorld(state.game_id || state.game.toLowerCase().replaceAll(" ", "-"));
-  $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial || state.ladder ? " compact" : ""}`;
+  $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial || state.ladder || state.bomb || state.quiz ? " compact" : ""}`;
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
     el("h1", {}, game), el("div", { class: "row" }, el("strong", { class: "phase" }, phase === "Lobby" ? "Salon" : phase), timed && el("strong", { id: "clock", class: "phase" })), intro && el("p", { class: "bubble" }, intro)]);
@@ -245,11 +247,13 @@ function drawRoom() {
   zone("sheets", state.sheets, sheets => sheets?.length > 0 && [el("h2", {}, sheets.length > 1 ? "Le reste de l'équipe" : "Ton coéquipier"), el("div", { class: "sheets" }, sheets.map(drawSheet))]);
   drawDial(state.dial, secret);
   drawLadder(secret ? null : state.ladder);
+  drawBomb(secret ? null : state.bomb);
+  drawQuiz(secret ? null : state.quiz);
   zone("board", state.board, board => board && drawBoard(board));
   zone("cards", state.cards, cards => secret ? null : cards.map(card => { const role = RULES.find(game => game.id === state.game_id)?.roles.find(one => card.title.includes(one.name)), text = [el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields)];
     return role ? el("article", { class: `panel secret r${role.dog}` }, el("div", {}, el("img", { src: `/static/art/dog${role.dog}.png`, alt: "" })), el("div", { class: "stack" }, text)) : el("article", { class: "panel" }, text); }));
   // Sortir du salon ne doit pas ressembler à jouer : ces boutons vont tout en bas.
-  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !leaves(a) && !a.fields.some(f => f.look === "ladder"));
+  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !leaves(a) && !a.fields.some(f => ["ladder", "bomb", "quiz"].includes(f.look)));
   zone("actions", rest, actions => { if (secret || !actions.length) return null; const forms = actions.filter(a => a.fields.length), plain = actions.filter(a => !a.fields.length);
     return [forms.length > 0 && el("div", { class: "forms" }, forms.map(a => drawAction(a))), plain.length > 0 && el("div", { class: "go" }, plain.map(a => drawAction(a)))]; });
   zone("exits", state.actions.filter(leaves), actions => actions.map(a => drawAction(a)));
@@ -305,6 +309,32 @@ function drawLadder(data) {
     show("ladder");
     return drawReveal(shown, dogs(state.players.map(p => p.name)));
   });
+}
+
+function drawQuiz(data) {
+  if (!data) { quiz = null; $("quiz").replaceChildren(); return; }
+  if (!quiz) {
+    const code = state.code, viewer = as;
+    quiz = createQuiz(choice => api(`/api/rooms/${code}/act`, { action: "pick", as: viewer, tool: false, data: { choice } }).catch(error => { fail(error.message); throw error; }));
+    $("quiz").replaceChildren(quiz.node);
+    show("quiz");
+  }
+  quiz.update(data, dogs(state.players.map(p => p.name)));
+}
+
+// La bombe garde son élément pendant toute la manche : sur téléphone, le clavier reste ouvert.
+function drawBomb(data) {
+  if (!data) { bomb?.stop(); bomb = null; $("bomb").replaceChildren(); return; }
+  if (!bomb) {
+    const code = state.code, viewer = as;
+    bomb = createBomb({
+      send: word => api(`/api/rooms/${code}/act`, { action: "word", as: viewer, tool: false, data: { word } }),
+      type: text => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ live: text })),
+    });
+    $("bomb").replaceChildren(bomb.node);
+    show("bomb");
+  }
+  bomb.update(data, dogs(state.players.map(p => p.name)));
 }
 
 // Le cadran garde son élément d'un état à l'autre, sinon son animation repartirait de zéro.
@@ -415,7 +445,7 @@ async function drawScores(id = "among-legends") {
   const here = location.hash, data = await api(`/api/scores?game=${encodeURIComponent(id)}`);
   if (location.hash !== here) return;
   const dog = dogs([...new Set([...data.board.map(row => row.name), ...data.history.flatMap(game => game.players.map(p => p.name))])]), unit = (data.unit || "Parties").toLowerCase();
-  const rank = (row, i) => el("li", { class: row.me ? "me" : null }, el("b", {}, `${i + 1}`), dog(row.name), el("strong", {}, playerLink(row.name)), el("span", {}, `${row.games} ${row.games > 1 ? unit : unit.replace(/s$/, "")}, ${row.wins} ${data.unit ? "gagnée" : "victoire"}${row.wins > 1 ? "s" : ""}`), el("em", {}, `${row.points}`));
+  const rank = (row, i) => el("li", { class: row.me ? "me" : null }, el("b", {}, `${i + 1}`), dog(row.name), el("strong", {}, playerLink(row.name)), el("span", {}, `${row.games} ${row.games > 1 ? unit : unit.replace(/s$/, "")}, ${row.wins} ${data.won || (data.unit ? "gagnée" : "victoire")}${row.wins > 1 ? "s" : ""}`), el("em", {}, `${row.points}`));
   clear(tabs("scores", me.games, id), el("section", { class: "stack" }, el("header", { class: "heading" }, el("h1", {}, data.game), el("strong", { class: "phase" }, data.season)),
       data.board.length ? [podium(data.board), el("ol", { class: "ranks" }, data.board.map(rank))]
         : el("div", { class: "panel empty" }, el("img", { src: "/static/art/dog12.png", alt: "" }), el("h2", {}, "Personne n'a encore marqué"), el("p", {}, "La première partie terminée ouvrira le classement."), el("a", { class: "button", href: "#/" }, "Choisir un jeu"))),
@@ -476,10 +506,10 @@ async function drawProfile(link) {
 
 // ── Règles ───────────────────────────────────────────────────────────────
 function drawRules(id) {
-  const game = RULES.find(rules => rules.id === id) || RULES[0];
+  const offered = RULES.filter(rules => !me.games || me.games.some(game => game.id === rules.id)), game = offered.find(rules => rules.id === id) || offered[0]; // seulement les jeux que ce serveur propose
   setWorld(game.id);
   const points = list => el("ul", { class: "worths" }, list.map(([text, n]) => el("li", {}, el("b", { class: tone(n) }, signed(n)), el("span", {}, text))));
-  clear(tabs("regles", RULES, game.id),
+  clear(tabs("regles", offered, game.id),
     el("section", { class: "pitch" }, el("img", { src: `/static/art/${game.id}.jpg`, alt: "" }), el("div", {}, el("h1", {}, game.name), el("p", {}, game.pitch))),
     el("section", { class: "stack" }, el("h2", {}, "Une partie, étape par étape"), el("ol", { class: "steps" }, game.steps.map(([title, text]) => el("li", { class: "panel" }, el("h3", {}, title), el("p", {}, text))))),
     el("section", { class: "stack" }, el("h2", {}, game.rolesTitle || "Les rôles"), el("p", { class: "bubble" }, game.rolesIntro), el("div", { class: "roles" }, game.roles.map(role => el("article", { class: `role r${role.dog}` }, el("div", {}, el("img", { src: `/static/art/dog${role.dog}.png`, alt: "" })), el("h3", {}, role.name), el("p", {}, role.text), el("p", { class: "worth" }, role.points))))),
@@ -506,7 +536,7 @@ function connect(room) {
     $("offline").hidden = true;
     const message = JSON.parse(event.data);
     if (message.type === "reaction") return state?.type === "room" && showMood(message.by, message.kind);
-    if (message.type === "live") return dial?.live(message, () => dogs(state.players.map(p => p.name))(message.by));
+    if (message.type === "live") return bomb ? bomb.live(message) : dial?.live(message, () => dogs(state.players.map(p => p.name))(message.by));
     state = message; stateAt = performance.now();
     if (state.invite) me.invite = state.invite;
     if (state.avatars) { me.avatars = state.avatars; drawMe(); }
@@ -546,6 +576,7 @@ function route() {
   if (me && invitation()) history.replaceState(null, "", invitation()[2] ? `#/salon/${invitation()[2]}` : "#/"); // invité et connecté : tout droit dans le salon
   const room = me && location.hash.match(/^#\/salon\/(\w+)(?:\/(-?\d+))?$/);
   $("sound").hidden = !room;
+  bomb?.stop(); bomb = null;
   setWorld();
   $("main").classList.remove("drawing");
   clear();

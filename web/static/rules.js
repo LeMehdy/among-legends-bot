@@ -154,4 +154,49 @@ export const RULES = [{
     ["L'autre ne répond plus ?", "Après 45 secondes, un bouton place son nom au hasard."],
     ["On peut jouer à plus de deux ?", "Pas pour l'instant. Les autres peuvent ouvrir le salon et regarder."],
   ],
+}, {
+  id: "bombe", name: "Bomb Party", title: "Les règles de Bomb Party",
+  pitch: "Une bombe allumée tourne entre vous. Quand elle arrive chez toi, trouve vite un mot qui contient ses lettres : elle part chez le suivant. Si elle explose dans tes pattes, tu perds une vie.",
+  steps: [
+    ["La bombe arrive", "Elle montre deux ou trois lettres, par exemple ION. Elles doivent se suivre dans ton mot."],
+    ["Écris un mot", "« Avion », « lionne », « addition »… Tout le monde te voit taper en direct. Envoie avec Entrée."],
+    ["Elle passe au suivant", "Un mot accepté envoie la bombe au joueur d'après, avec de nouvelles lettres. La mèche, elle, continue de brûler."],
+    ["Boum !", "Personne ne sait quand elle explose. Celui qui la tient perd une vie. Le dernier en vie gagne la manche."],
+  ],
+  rolesTitle: "Les trois niveaux", rolesIntro: "L'hôte choisit à chaque manche.",
+  roles: [
+    { dog: 8, name: "Tranquille", text: "Des lettres très courantes et une mèche longue.", points: "Au moins 9 secondes pour répondre." },
+    { dog: 6, name: "Normal", text: "Des lettres courantes, mais il faut parfois réfléchir.", points: "Au moins 7 secondes pour répondre." },
+    { dog: 11, name: "Ça chauffe", text: "Des lettres plus rares et une mèche courte.", points: "Au moins 5 secondes pour répondre." },
+  ],
+  more: [["Les lettres bonus", "Sous le jeu, un alphabet se remplit avec les lettres de tes mots.\nQuand toutes sont allumées, tu gagnes une vie et il recommence à zéro.\nOn peut avoir 4 vies au maximum. K, W, X, Y et Z ne sont pas demandées."]],
+  points: [["Chaque joueur éliminé avant toi", 1]],
+  questions: [
+    ["Les accents comptent ?", "Non. « Élève » s'écrit aussi « eleve ». Les traits d'union ne comptent pas non plus."],
+    ["Quels mots sont acceptés ?", "Les mots du dictionnaire français, avec les pluriels et les verbes conjugués. Pas les prénoms ni les marques."],
+    ["On peut redire un mot ?", "Pas dans la même manche."],
+    ["Un joueur est parti ?", "Sa bombe explose au bout de 3 secondes, jusqu'à son élimination."],
+  ],
+}, {
+  id: "connais", name: "Tu me connais ?", title: "Les règles de Tu me connais ?",
+  pitch: "Une question tombe sur l'un de vous. Cette personne choisit sa vraie réponse en secret, pendant que les autres essaient de deviner laquelle. À la fin, on sait qui connaît vraiment qui.",
+  steps: [
+    ["Une question sort", "Par exemple : « Le réveil sonne. Que fait Rex ? ». Son chien s'affiche en grand et quatre réponses sont proposées."],
+    ["Tout le monde répond", "En même temps. Rex dit la vérité, les autres devinent. Vous pouvez changer d'avis jusqu'à la dernière réponse."],
+    ["La réponse tombe", "Chaque chien va se placer sur la réponse qu'il a choisie. C'est le moment de se justifier."],
+    ["Au suivant", "La question d'après porte sur quelqu'un d'autre. Vous passez tous le même nombre de fois."],
+  ],
+  rolesTitle: "Les deux places", rolesIntro: "Elles changent à chaque question.",
+  roles: [
+    { dog: 3, name: "Sur le gril", text: "La question parle de toi. Choisis la réponse la plus proche de la vérité.", points: "Pas de points, mais tu peux changer de question 2 fois." },
+    { dog: 11, name: "Les potes", text: "Vous devinez ce que cette personne va répondre, pas ce que vous répondriez à sa place.", points: "2 points par bonne réponse." },
+  ],
+  more: [["Pour que ce soit drôle", "Réponds franchement, même quand ça pique : c'est là que les potes te reconnaissent.\nPersonne ne voit les choix avant la fin.\nTon profil montre qui te connaît le mieux."]],
+  points: [["Tu as deviné la réponse", 2], ["Tu es la seule personne à l'avoir devinée, quand au moins 3 joueurs devinent", 1]],
+  questions: [
+    ["Aucune réponse ne me va ?", "Choisis la plus proche, ou touche « Changer de question ». C'est possible 2 fois à chaque tour."],
+    ["Mes réponses sont gardées ?", "Non. Le site garde la question et qui a trouvé, jamais ta réponse."],
+    ["Quelqu'un ne répond plus ?", "Après 40 secondes, un bouton permet de continuer sans cette personne."],
+    ["On peut arriver en cours de partie ?", "Oui, entre deux questions. Tu auras aussi une question sur toi."],
+  ],
 }];

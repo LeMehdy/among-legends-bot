@@ -123,6 +123,8 @@ class RoomGame(ABC):
         sheet (grande fiche illustrée du joueur) et sheets (celles des autres) {name, title, tags, level, image, groups [{label, icons [{name, image}], ordered, extra : replié chez les autres}], copy},
         ladder (classement à l'aveugle, voir web/static/ladder.js),
         dial (cadran à curseur, voir web/static/dial.js),
+        bomb (Bomb Party, voir web/static/bomb.js),
+        quiz (question à quatre réponses, voir web/static/quiz.js),
         calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
         """
 
@@ -133,6 +135,9 @@ class RoomGame(ABC):
     def tick(self, now: float) -> bool:
         """Appelé chaque seconde. Renvoie True si quelque chose a changé."""
         return False
+
+    async def settle(self, now: float) -> None:
+        """Appelé après un `tick` qui a changé quelque chose : enregistre une manche finie sans action d'un joueur."""
 
     @property
     @abstractmethod

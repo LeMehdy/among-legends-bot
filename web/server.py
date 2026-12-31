@@ -136,6 +136,7 @@ class Site:
                     else:
                         moved = self._watch(room, now)
                         if room.game.tick(now) or moved:
+                            await room.game.settle(now)
                             await self._changed(room, now)
             except Exception:
                 LOGGER.exception("Salon %s : minuteur en échec", room.code)
