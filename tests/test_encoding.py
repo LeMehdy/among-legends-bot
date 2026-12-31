@@ -7,7 +7,7 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 FILES = sorted(
-    [*ROOT.glob("config/*.yaml"), *ROOT.glob("core/**/*.py"), *ROOT.glob("game/**/*.py"), *ROOT.glob("music/**/*.py"), *ROOT.glob("riot/**/*.py")]
+    [*ROOT.glob("config/*.yaml"), *ROOT.glob("core/**/*.py"), *ROOT.glob("game/**/*.py"), *ROOT.glob("music/**/*.py"), *ROOT.glob("riot/**/*.py"), *ROOT.glob("web/**/*.py")]
 )
 # une lettre collée à un « ? » suivi d'une lettre : « r?le », « d?bat »…
 BROKEN = re.compile(r"\w\?\w")

@@ -1,0 +1,118 @@
+"""Comptes, sessions et code d'invitation du site, communs à tous les jeux."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import secrets
+import time
+import unicodedata
+from dataclasses import dataclass
+
+from game.storage import Storage
+
+SESSION_SECONDS = 60 * 24 * 3600
+MAX_FAILURES, FAILURE_WINDOW = 10, 300
+INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+class AccountError(Exception):
+    """Inscription ou connexion refusée ; le message est montré tel quel."""
+
+
+@dataclass(frozen=True)
+class Account:
+    id: int
+    name: str
+
+
+def _hash_password(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def clean_name(raw: str) -> str:
+    name = " ".join("".join(c for c in unicodedata.normalize("NFKC", raw) if c.isprintable()).split())
+    if not 2 <= len(name) <= 20:
+        raise AccountError("Le pseudo doit faire entre 2 et 20 caractères.")
+    return name
+
+
+class Accounts:
+    def __init__(self, storage: Storage):
+        # Connexion partagée avec les scores : chaque écriture prend le même verrou.
+        self._db, self._lock = storage._db, storage._lock
+        self._failures: dict[str, list[float]] = {}
+
+    async def setup(self) -> None:
+        async with self._lock:
+            await self._db.execute("CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, lookup TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, password BLOB NOT NULL)")
+            await self._db.execute("CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, expires_at REAL NOT NULL)")
+            await self._db.execute("CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
+            await self._db.execute("INSERT OR IGNORE INTO site_settings VALUES('invite_code',?)", (code,))
+            await self._db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
+            await self._db.commit()
+
+    async def invite_code(self) -> str:
+        return (await (await self._db.execute("SELECT value FROM site_settings WHERE key='invite_code'")).fetchone())[0]
+
+    # ── Limite d'essais ──────────────────────────────────────────────────
+    def _check_attempts(self, key: str) -> None:
+        now = time.time()
+        # Le ménage évite aussi qu'un robot remplisse la mémoire de pseudos inventés.
+        self._failures = {k: kept for k, times in self._failures.items() if (kept := [t for t in times if t > now - FAILURE_WINDOW])}
+        if len(self._failures.get(key, ())) >= MAX_FAILURES:
+            raise AccountError("Trop d'essais. Réessaie dans cinq minutes.")
+
+    def _fail(self, key: str, message: str) -> AccountError:
+        self._failures.setdefault(key, []).append(time.time())
+        return AccountError(message)
+
+    # ── Inscription et connexion ─────────────────────────────────────────
+    async def signup(self, name: str, password: str, invite: str) -> Account:
+        self._check_attempts("signup")
+        if not hmac.compare_digest(invite.strip().upper().encode(), (await self.invite_code()).encode()):
+            raise self._fail("signup", "Ce code d'invitation n'est pas le bon.")
+        name = clean_name(name)
+        if not 8 <= len(password) <= 200:
+            raise AccountError("Le mot de passe doit faire au moins 8 caractères.")
+        salt = secrets.token_bytes(16)
+        digest = await asyncio.to_thread(_hash_password, password, salt)
+        async with self._lock:
+            cur = await self._db.execute("INSERT OR IGNORE INTO accounts(name,lookup,salt,password) VALUES(?,?,?,?)", (name, name.casefold(), salt, digest))
+            await self._db.commit()
+        if cur.rowcount != 1:
+            raise AccountError("Ce pseudo est déjà pris.")
+        return Account(cur.lastrowid, name)
+
+    async def login(self, name: str, password: str) -> Account:
+        lookup = " ".join(unicodedata.normalize("NFKC", name).split()).casefold()[:20]
+        self._check_attempts("login:" + lookup)
+        row = await (await self._db.execute("SELECT * FROM accounts WHERE lookup=?", (lookup,))).fetchone()
+        # Même calcul pour un pseudo inconnu, pour ne pas révéler lesquels existent.
+        digest = await asyncio.to_thread(_hash_password, password[:200], row["salt"] if row else b"0" * 16)
+        if row is None or not hmac.compare_digest(digest, row["password"]):
+            raise self._fail("login:" + lookup, "Pseudo ou mot de passe incorrect.")
+        self._failures.pop("login:" + lookup, None)
+        return Account(row["id"], row["name"])
+
+    # ── Sessions ─────────────────────────────────────────────────────────
+    async def open_session(self, account: Account) -> str:
+        token = secrets.token_urlsafe(32)
+        async with self._lock:
+            await self._db.execute("INSERT INTO sessions VALUES(?,?,?)", (_token_hash(token), account.id, time.time() + SESSION_SECONDS))
+            await self._db.commit()
+        return token
+
+    async def by_token(self, token: str) -> Account | None:
+        row = await (await self._db.execute("SELECT a.id,a.name FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?", (_token_hash(token), time.time()))).fetchone()
+        return Account(row["id"], row["name"]) if row else None
+
+    async def close_session(self, token: str) -> None:
+        async with self._lock:
+            await self._db.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
+            await self._db.commit()

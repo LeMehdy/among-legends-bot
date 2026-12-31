@@ -1,0 +1,16 @@
+/* Le style du site tient dans ces variables : c'est le premier fichier à changer pour un nouveau look. */
+:root {
+  color-scheme: dark;
+  --bg: #14171d;
+  --panel: #1d222b;
+  --line: #353d4b;
+  --text: #eef1f6;
+  --muted: #a9b3c3;
+  --accent: #7ea6ff;
+  --on-accent: #0c1220;
+  --good: #7fd6a4;
+  --bad: #ff9a92;
+  --radius: 10px;
+  --font: system-ui, "Segoe UI", sans-serif;
+  --font-title: var(--font);
+}

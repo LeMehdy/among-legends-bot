@@ -16,6 +16,22 @@ cp .env.example .env   # puis remplis DISCORD_TOKEN et GUILD_ID
 .venv/Scripts/python main.py
 ```
 
+## Site de jeux
+
+Le site se joue sans Discord et sans le bot : comptes, salons, rôles secrets, ordres lus par une voix avec une notification, votes et scores.
+
+```bash
+.venv/Scripts/python -m web
+```
+
+Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscription s'affiche au démarrage, puis sur l'accueil du site. Chaque joueur clique sur **Activer la voix et les notifications** et garde la page ouverte pendant la partie.
+
+- Par défaut, le site n'est visible que depuis ce PC. Pour y inviter des amis, il faut un tunnel HTTPS (par exemple Tailscale Funnel) vers ce port.
+- Les scores du site sont dans `SITE_DB_PATH`, séparés de ceux du bot.
+- Windows peut masquer les notifications pendant un jeu en plein écran ; la voix, elle, passe toujours.
+- **Ajouter un jeu** : écris une classe `RoomGame` (contrat dans `web/rooms.py`) et inscris-la dans `web/games/catalog.py`. La page affiche ce que la classe décrit, sans code à ajouter côté navigateur.
+- **Changer le style** : commence par `web/static/theme.css`.
+
 ## Tests
 
 ```bash
@@ -28,6 +44,7 @@ cp .env.example .env   # puis remplis DISCORD_TOKEN et GUILD_ID
 - `game/` : logique du jeu (testée sans Discord) et cog du jeu
 - `music/` : cog musique (yt-dlp + FFmpeg)
 - `riot/` : tags LoL et vérification des missions avec l'API de Riot
+- `web/` : site de jeux (comptes, salons, direct) ; `web/games/` contient les jeux
 - `tests/` : tests pytest
 
 ## Pendant une partie

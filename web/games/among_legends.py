@@ -1,0 +1,396 @@
+"""Among Legends sur le site : relie les règles de `game/engine` aux écrans, sans Discord."""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import random
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from game.achievements import achievements_to_unlock, load_achievements
+from game.engine import DoubleFaceSwitch, DroidOrder, Game, GameConfig, GameError, Phase, ThiefUnmasked, dump_game, load_game, parse_config
+from game.texts import EmbedSpec, Texts, event_spec, role_dm_spec, side_options, spectator_reveal_spec, vote_options
+from web.rooms import ActionError, RoomGame, action, field
+
+ROOT = Path(__file__).resolve().parents[2]
+LOGGER = logging.getLogger(__name__)
+SITE_GUILD = 0  # la base des scores demande un serveur Discord ; le site n'en a pas
+NUDGE_SECONDS = 60
+# config/roles.yaml parle encore du bot et des MP, car le bot s'en sert aussi.
+WORDING = (
+    ("chaque ordre que le bot t'envoie en MP", "chaque ordre que tu reçois"),
+    ("Le bot va t'envoyer des ordres", "Tu vas recevoir des ordres"),
+    ("Le bot te prévient en MP à chaque changement", "Tu es prévenu à chaque changement"),
+    ("Le bot t'a désigné une Juliette", "Une Juliette t'a été désignée"),
+    ("avec le bouton de ton MP", "depuis cette page"),
+    ("Utilise le bouton de ton MP de rôle.", "Tout se passe sur le site."),
+)
+INTROS = {
+    Phase.LOBBY: "On attend que le salon soit complet. L'hôte tire ensuite les rôles.",
+    Phase.ROLES_ASSIGNED: "Les rôles sont distribués. Faites la draft, puis l'hôte lance la partie.",
+    Phase.IN_GAME: "Partie en cours. Garde cette page ouverte et ton casque sur les oreilles.",
+    Phase.DEBATE: "Place au débat. Chacun déclare son objectif, puis on passe au vote.",
+    Phase.VOTE: "Devine le rôle de chacun, et pense à déclarer ton objectif.",
+    Phase.RESULTS: "Partie terminée. Le verdict est tombé.",
+    Phase.CANCELLED: "Partie annulée.",
+}
+
+
+def load_site_config() -> GameConfig:
+    text = (ROOT / "config" / "roles.yaml").read_text(encoding="utf-8")
+    for old, new in WORDING:
+        text = text.replace(old, new)
+    return parse_config(yaml.safe_load(text))
+
+
+def plain(text: str) -> str:
+    """Retire la mise en forme de Discord."""
+    return re.sub(r"\*\*|__|`", "", text)
+
+
+def card(spec: EmbedSpec) -> dict[str, Any]:
+    return {"title": plain(spec.title), "text": plain(spec.description), "fields": [[plain(n), plain(v)] for n, v, _ in spec.fields]}
+
+
+class AmongLegends(RoomGame):
+    game_id = "among-legends"
+    game_name = "Among Legends"
+
+    def __init__(self, game: Game, storage, texts: Texts):
+        super().__init__()
+        self.game, self.storage, self.texts = game, storage, texts
+        self.recorded = False
+        self.unlocked: list[str] = []
+        self.last_nudge = 0.0
+        self.catching_up = False
+
+    @classmethod
+    def create(cls, host_id, host_name, storage):
+        room = cls(Game(load_site_config(), host_id), storage, Texts.load(ROOT / "config" / "mj.yaml"))
+        room.game.join(host_id, host_name)
+        return room
+
+    # ── Sauvegarde ───────────────────────────────────────────────────────
+    def dump(self):
+        return {"game": dump_game(self.game), "messages": self.dump_messages(), "recorded": self.recorded, "unlocked": self.unlocked}
+
+    @classmethod
+    def load(cls, data, storage):
+        room = cls(load_game(load_site_config(), data["game"]), storage, Texts.load(ROOT / "config" / "mj.yaml"))
+        room.load_messages(data["messages"])
+        room.recorded, room.unlocked, room.catching_up = data["recorded"], data["unlocked"], True
+        return room
+
+    @property
+    def finished(self):
+        return self.game.phase is Phase.RESULTS
+
+    @property
+    def cancelled(self):
+        return self.game.phase is Phase.CANCELLED
+
+    # ── Écrans ───────────────────────────────────────────────────────────
+    def _is_player(self, user_id: int) -> bool:
+        return any(p.user_id == user_id for p in self.game.players)
+
+    def _phase_label(self) -> str:
+        return self.texts.get("phase_" + self.game.phase.name.lower())
+
+    def summary(self):
+        size = self.game.config.rules.player_count
+        return {"phase": self._phase_label(), "players": [p.name for p in self.game.players], "size": size,
+                "open": self.game.phase is Phase.LOBBY and len(self.game.players) < size}
+
+    def view(self, user_id, now):
+        game, phase = self.game, self.game.phase
+        playing = self._is_player(user_id)
+        view = {"phase": self._phase_label(), "intro": INTROS[phase], "players": self._players(), "size": game.config.rules.player_count,
+                "elapsed": max(0.0, now - game.started_at) if phase is Phase.IN_GAME else None,
+                "cards": self._cards(user_id, now) if playing else [], "actions": self._actions(user_id, now)}
+        if phase is Phase.RESULTS:
+            view.update(self._results())
+        return view
+
+    def _players(self):
+        game, rows = self.game, []
+        for p in game.players:
+            tags = ["Hôte"] if p.user_id == game.host_id else []
+            if game.phase in (Phase.DEBATE, Phase.VOTE):
+                tags.append("Objectif déclaré" if p.user_id in game._objectives else "Objectif à déclarer")
+            if game.phase is Phase.VOTE:
+                tags.append("A voté" if p.user_id in game._votes else "Vote en attente")
+            rows.append({"id": p.user_id, "name": p.name, "tags": tags})
+        return rows
+
+    def _cards(self, user_id, now):
+        game = self.game
+        player = game.player(user_id)
+        if player.role_id is None:
+            return []
+        role = card(role_dm_spec(game, user_id, game.config, self.texts))
+        if player.role_id == "double_face" and game.phase is Phase.IN_GAME:
+            camp = self.texts.get("camp_" + game.current_allegiance(user_id, now))
+            role["fields"].append(["Ton camp actuel", plain(camp)])
+        cards = [role]
+        side = game.side_quest_role(user_id)
+        if side == "puppeteer":
+            left = game.config.side_quests.puppet.max_orders - game.orders_sent(user_id)
+            cards.append({"title": "🧵 Quête bonus : marionnettiste", "fields": [["Ta marionnette", game.player(game.puppet_id).name], ["Ordres restants", str(left)]],
+                          "text": "Envoie des ordres anonymes à ta marionnette. Au vote, elle devra deviner qui tu es : reste discret."})
+        elif side == "puppet":
+            cards.append({"title": "🧵 Quête bonus : marionnette", "fields": [], "text": plain(self.texts.get("side_puppet_dm"))})
+        return cards
+
+    def _others(self, user_id):
+        return [(p.user_id, p.name) for p in self.game.players if p.user_id != user_id]
+
+    def _actions(self, user_id, now):
+        game, phase = self.game, self.game.phase
+        size = game.config.rules.player_count
+        if not self._is_player(user_id):
+            full = len(game.players) >= size
+            return [action("join", "Rejoindre la partie", kind="primary")] if phase is Phase.LOBBY and not full else []
+        host, out = user_id == game.host_id, []
+        if phase is Phase.LOBBY:
+            if host and len(game.players) == size:
+                out.append(action("draw", "Tirer les rôles", kind="primary"))
+            out.append(action("leave", "Quitter le salon"))
+        elif phase is Phase.ROLES_ASSIGNED and host:
+            out.append(action("start", "La partie LoL commence", kind="primary", note="Clique au début de la partie : les ordres sont minutés à partir de là."))
+        elif phase is Phase.IN_GAME:
+            out += self._in_game_actions(user_id, now)
+            if host:
+                out.append(action("finish", "La partie LoL est finie", confirm="Terminer la partie pour tout le monde ?"))
+        elif phase in (Phase.DEBATE, Phase.VOTE):
+            out += self._ending_actions(user_id, host)
+        elif phase is Phase.RESULTS and not self.recorded:
+            out.append(action("save_scores", "Enregistrer les scores", kind="primary", note="Les scores n'ont pas pu être enregistrés. Réessaie."))
+        if phase not in (Phase.RESULTS, Phase.CANCELLED):
+            if host:
+                out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie ? Personne ne marquera de points."))
+            else:
+                claimed = user_id in game._host_claims
+                out.append(action("claim_host", "Remplacer l'hôte", note="Ta demande est notée. Il faut qu'un autre joueur clique aussi." if claimed else "Si l'hôte est absent, deux joueurs qui cliquent suffisent."))
+        return out
+
+    def _in_game_actions(self, user_id, now):
+        game, out = self.game, []
+        player, timers = game.player(user_id), game.config.timers.voleur
+        elapsed = now - game.started_at
+        if player.role_id == "voleur" and not game._stolen and timers.window_start_minute * 60 <= elapsed < timers.window_end_minute * 60:
+            out.append(action("steal", "Voler ce rôle", kind="primary", confirm="Tu ne peux voler qu'une fois. On y va ?", fields=[field("target", "Ta victime", self._others(user_id))]))
+        if game.can_accuse(user_id, now):
+            out.append(action("accuse", "Accuser", kind="primary", confirm="Tu n'as qu'un seul essai. On y va ?", fields=[field("suspect", "Qui t'a volé ton rôle ?", self._others(user_id))]))
+        if curses := game.pending_curses(user_id):
+            out.append(action("curse", "Lancer cette malédiction", kind="primary", fields=[field("curse", "Malédiction pour le Voleur", [(c, c) for c in curses])]))
+        puppet = game.config.side_quests.puppet
+        if game.side_quest_role(user_id) == "puppeteer" and game.orders_sent(user_id) < puppet.max_orders:
+            out.append(action("order", "Envoyer l'ordre", kind="primary", fields=[field("text", "Ordre pour ta marionnette", max=puppet.max_length, suggestions=list(puppet.suggestions))]))
+        return out
+
+    def _ending_actions(self, user_id, host):
+        game, out = self.game, []
+        declared = game._objectives.get(user_id)
+        out.append(action("declare", "Déclarer" if declared is None else "Changer ma réponse", kind="primary" if declared is None else "plain",
+                          fields=[field("done", "As-tu rempli ton objectif ?", [("yes", "Oui, objectif rempli"), ("no", "Non, objectif raté")], None if declared is None else "yes" if declared else "no")]))
+        if game.phase is Phase.VOTE:
+            mine = game._votes.get(user_id, {})
+            fields = [field(f"p{uid}", f"Rôle de {name}", roles, mine.get(uid)) for uid, name, roles in vote_options(game, user_id, game.config)]
+            question, players = side_options(game, user_id, self.texts)
+            if question:
+                guess = game._side_guesses.get(user_id)
+                fields.append(field("side", self.texts.get("side_question_" + question), players, None if guess is None else str(guess)))
+            out.append(action("vote", "Changer mon vote" if mine else "Voter", kind="plain" if mine else "primary", fields=fields))
+            if game.missing_voters() or game.missing_declarations():
+                out.append(action("nudge", "Relancer les retardataires"))
+        if host:
+            result = {True: "win", False: "loss", None: None}[game._won]
+            out.append(action("result", "Enregistrer le résultat", kind="primary" if result is None else "plain", fields=[field("won", "Résultat de la partie LoL", [("win", "Victoire"), ("loss", "Défaite")], result)]))
+            if game.phase is Phase.DEBATE:
+                out.append(action("start_vote", "Ouvrir le vote"))
+            else:
+                late = {*game.missing_voters(), *game.missing_declarations()}
+                names = ", ".join(p.name for p in game.players if p.user_id in late)
+                out.append(action("results", "Afficher les résultats", confirm=f"Il manque encore : {names}. Un vote manquant ne rapporte rien et un objectif non déclaré vaut 0 point. Afficher quand même ?" if late else None))
+        return out
+
+    def _results(self):
+        game, config = self.game, self.game.config
+        results = game.compute_results()
+        scores = []
+        for row in results.ranking:
+            first, last = config.roles[row.initial_role_id].name, game.role_of(row.user_id).name
+            lines = [[line.text, line.points] for line in row.lines]
+            scores.append({"name": row.name, "total": row.total, "detail": first if first == last else f"{first} → {last}", "lines": lines})
+        rows = []
+        for voter in game.players:
+            guesses, cells = game.votes().get(voter.user_id, {}), []
+            for target in game.players:
+                role = guesses.get(target.user_id)
+                cells.append({"text": config.roles[role].name if role else "", "good": role is not None and role in (target.initial_role_id, target.role_id)})
+            rows.append({"name": voter.name, "cells": cells})
+        puppet = plain(self.texts.get("recap_no_puppet")) if results.puppeteer_id is None else plain(self.texts.get("recap_puppet", puppeteer=game.player(results.puppeteer_id).name, puppet=game.player(results.puppet_id).name))
+        notes = [{"title": "Quête bonus", "text": puppet}, {"title": "Les coulisses", "text": plain(spectator_reveal_spec(game, results, config, self.texts).description)}]
+        if self.unlocked:
+            notes.insert(0, {"title": "Succès débloqués", "text": "\n".join(self.unlocked)})
+        return {"intro": "Victoire sur la Faille." if game._won else "Défaite sur la Faille.", "scores": scores,
+                "table": {"title": "Qui a deviné qui", "head": [p.name for p in game.players], "rows": rows}, "notes": notes}
+
+    # ── Actions ──────────────────────────────────────────────────────────
+    async def act(self, user_id, name, action_id, data, now):
+        # L'écran d'un joueur ne propose que ce qu'il a le droit de faire : la même liste sert de contrôle.
+        offered = {item["id"]: item for item in self._actions(user_id, now)}
+        if action_id not in offered:
+            raise ActionError("Cette action n'est plus disponible.")
+        values = {}
+        for item in offered[action_id]["fields"]:
+            value = data.get(item["name"])
+            if not isinstance(value, str) or not value.strip():
+                raise ActionError(f"Il manque une réponse : {item['label']}")
+            if item["type"] == "select" and value not in [key for key, _ in item["options"]]:
+                raise ActionError(f"Réponse inconnue : {item['label']}")
+            values[item["name"]] = value.strip()
+        try:
+            await getattr(self, "_do_" + action_id)(user_id, name, values, now)
+        except GameError as error:
+            raise ActionError(str(error)) from error
+        if user_id == self.game.host_id and action_id != "claim_host":
+            self.game.host_is_active()
+
+    def _tell_all(self, title, text, now, only=None):
+        for p in self.game.players:
+            if only is None or p.user_id in only:
+                self.tell(p.user_id, title, text, now)
+
+    def _tell_event(self, event, now):
+        spec = event_spec(event, self.texts)
+        self.tell(event.recipient_id, plain(spec.title), plain(spec.description), now)
+
+    async def _do_join(self, user_id, name, values, now):
+        self.game.join(user_id, name)
+
+    async def _do_leave(self, user_id, name, values, now):
+        self.game.leave(user_id)
+
+    async def _do_draw(self, user_id, name, values, now):
+        self.game.assign_roles(random.Random())
+        self._tell_all("🎲 Rôles distribués", "Ton rôle t'attend sur le site. Et fais semblant de rien.", now)
+
+    async def _do_start(self, user_id, name, values, now):
+        self.game.start_match(now)
+        self.tick(now)
+
+    async def _do_finish(self, user_id, name, values, now):
+        self.game.start_debate()
+        self._tell_all("⚖️ Place au débat", "La partie est finie. Déclare ton objectif sur le site.", now)
+
+    async def _do_cancel(self, user_id, name, values, now):
+        self.game.cancel()
+
+    async def _do_claim_host(self, user_id, name, values, now):
+        self.game.claim_host(user_id)
+
+    async def _do_steal(self, user_id, name, values, now):
+        event = self.game.steal_role(user_id, int(values["target"]), now)
+        self._tell_event(event, now)
+
+    async def _do_accuse(self, user_id, name, values, now):
+        result = self.game.accuse(user_id, int(values["suspect"]), now)
+        self._tell_event(result, now)
+        if result.correct:
+            self._tell_event(ThiefUnmasked(self.game.thief_id, self.texts.get("thief_unmasked")), now)
+
+    async def _do_curse(self, user_id, name, values, now):
+        self._tell_event(self.game.choose_curse(user_id, values["curse"], now), now)
+
+    async def _do_order(self, user_id, name, values, now):
+        self._tell_event(self.game.puppet_order(user_id, values["text"], now), now)
+
+    async def _do_declare(self, user_id, name, values, now):
+        self.game.declare_objective(user_id, values["done"] == "yes")
+
+    async def _do_vote(self, user_id, name, values, now):
+        side = values.pop("side", None)
+        self.game.submit_vote(user_id, {int(key[1:]): role for key, role in values.items()}, None if side is None else int(side))
+
+    async def _do_nudge(self, user_id, name, values, now):
+        if now - self.last_nudge < NUDGE_SECONDS:
+            raise ActionError("Ils viennent d'être relancés. Laisse-leur une minute.")
+        self.last_nudge = now
+        self._tell_all("🔔 On t'attend", "Il te reste un vote ou un objectif à déclarer sur le site.", now, {*self.game.missing_voters(), *self.game.missing_declarations()})
+
+    async def _do_result(self, user_id, name, values, now):
+        self.game.set_match_result(values["won"] == "win")
+
+    async def _do_start_vote(self, user_id, name, values, now):
+        self.game.start_vote()
+        self._tell_all("🗳️ Le vote est ouvert", "Devine le rôle de chacun sur le site.", now)
+
+    async def _do_results(self, user_id, name, values, now):
+        if not self.game.match_result_known():
+            raise ActionError("Indique d'abord le résultat LoL : victoire ou défaite.")
+        self.game.show_results(force=True)
+        self._tell_all("🏁 Résultats", "Le verdict est tombé. Tout est sur le site.", now)
+        await self._record(now)
+
+    async def _do_save_scores(self, user_id, name, values, now):
+        await self._record(now)
+
+    async def _record(self, now):
+        """Enregistre les scores. En cas d'échec, les joueurs gardent un bouton pour réessayer."""
+        if self.recorded:
+            return
+        results = self.game.compute_results()
+        ended = dt.datetime.fromtimestamp(now, dt.timezone.utc)
+        self.recorded = True  # avant l'attente : deux clics ne doivent pas compter la partie deux fois
+        try:
+            game_id = await self.storage.record_game(self.game, results, SITE_GUILD, dt.datetime.fromtimestamp(self.game.started_at, dt.timezone.utc), ended)
+        except Exception:
+            self.recorded = False
+            LOGGER.exception("Could not save game statistics")
+            return
+        try:
+            names = {item["id"]: f"{item['emoji']} {item['nom']}" for item in load_achievements(ROOT / "config" / "achievements.yaml")}
+            for rank, player in enumerate(results.ranking, 1):
+                profile = await self.storage.profile(player.user_id)
+                ids = achievements_to_unlock(player, rank=rank, won=bool(self.game._won), history=await self.storage.recent_results(player.user_id, 50),
+                                             impostor_found_total=await self.storage.impostor_found_count(player.user_id), games_played=profile.games if profile else 0)
+                for achievement_id in sorted(ids):
+                    if await self.storage.unlock_achievement(player.user_id, achievement_id, ended, game_id):
+                        self.unlocked.append(f"{player.name} : {names[achievement_id]}")
+        except Exception:
+            LOGGER.exception("Could not evaluate achievements")
+
+    # ── Ordres minutés ───────────────────────────────────────────────────
+    def tick(self, now):
+        events = self.game.due_events(now)
+        if self.catching_up:
+            # Après une coupure, seul le dernier événement de chaque sorte compte encore.
+            events = list({(type(event), event.recipient_id): event for event in events}.values())
+            self.catching_up = False
+        for event in events:
+            self._tell_event(event, now)
+            if isinstance(event, (DroidOrder, DoubleFaceSwitch)):
+                self.game.mark_received(event, now)
+        return bool(events)
+
+    # ── Page des scores ──────────────────────────────────────────────────
+    @classmethod
+    async def score_page(cls, storage, user_id: int) -> dict[str, Any]:
+        roles = {key: role.name for key, role in load_site_config().roles.items()} | {"vole": "Détective", "maudit": "Maudit"}
+        season = await storage.current_season(dt.datetime.now(dt.timezone.utc))
+        board = [{"name": e.name, "points": e.points, "games": e.games, "wins": e.wins, "me": e.user_id == user_id} for e in await storage.leaderboard(season.id, 50)]
+        history = []
+        for item in await storage.history(10):
+            players = [{"name": name, "role": roles.get(first, first) + ("" if first == last else f" → {roles.get(last, last)}"), "points": points} for _, name, first, last, points in item.players]
+            history.append({"date": item.started_at, "won": item.won, "players": sorted(players, key=lambda p: -p["points"])})
+        profile = await storage.profile(user_id)
+        stats = [] if profile is None else [
+            ["Parties", str(profile.games)], ["Victoires", f"{profile.wins / profile.games:.0%}"], ["Points", str(profile.points)], ["Moyenne", f"{profile.avg_points:.1f}"],
+            ["Meilleure partie", str(profile.best_game_points)], ["Objectifs remplis", f"{profile.objectives_done}/{profile.games}"], ["Rôles bien devinés", f"{profile.guess_accuracy:.0%}"]]
+        done = {row[0] for row in await storage.achievements_of(user_id)}
+        badges = [{"name": f"{a['emoji']} {a['nom']}", "text": a["description"], "done": a["id"] in done} for a in load_achievements(ROOT / "config" / "achievements.yaml")]
+        return {"game": cls.game_name, "season": season.name, "board": board, "history": history, "stats": stats, "badges": badges}

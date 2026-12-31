@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salle de jeux</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<header id="top" hidden>
+  <a class="brand" href="#/">Salle de jeux</a>
+  <nav aria-label="Pages"><a href="#/">Salons</a><a href="#/scores">Scores</a></nav>
+  <span id="me"></span>
+  <button id="logout" class="small">Se déconnecter</button>
+</header>
+<div id="sound" hidden>
+  <p id="sound-state" role="status"></p>
+  <div class="row">
+    <button id="arm" class="primary">Activer la voix et les notifications</button>
+    <button id="replay" hidden>Réécouter</button>
+    <button id="hide" aria-pressed="false">Cacher l'écran</button>
+    <details>
+      <summary>Régler la voix</summary>
+      <label>Voix<select id="voice"></select></label>
+      <label>Vitesse<input id="rate" type="range" min="0.7" max="1.5" step="0.1" value="1"></label>
+      <label>Volume<input id="volume" type="range" min="0.1" max="1" step="0.1" value="1"></label>
+      <button id="test">Tester</button>
+    </details>
+  </div>
+</div>
+<p id="offline" role="alert" hidden>Connexion perdue. Nouvel essai en cours…</p>
+<p id="error" role="alert" hidden></p>
+<main id="main"></main>
+<noscript>Ce site a besoin de JavaScript.</noscript>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
