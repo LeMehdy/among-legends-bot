@@ -36,6 +36,7 @@ export const RULES = [{
     ["Maudit, tu ne respectes pas ta malédiction", -2],
   ],
   questions: [
+    ["Le salon peut-il disparaître ?", "Oui, si plus personne n'a sa page ouverte pendant 3 minutes. Il suffit qu'un seul joueur la garde ouverte pendant la game. Les scores déjà enregistrés restent."],
     ["Qui décide si une mission est réussie ?", "Toi, sur l'honneur. Seules celles de l'Imposteur et de l'Escroc sont calculées par le site. Ils déclarent quand même quelque chose, pour ne pas se trahir."],
     ["Et si un rôle a été volé ?", "Au vote, deux réponses sont bonnes : le rôle que le joueur avait au début, ou celui qu'il a à la fin."],
     ["Un joueur est parti avant le vote ?", "L'hôte peut afficher les résultats quand même. Le joueur absent ne gagne rien pour ses votes, ni pour une mission qu'il n'a pas déclarée."],
@@ -73,5 +74,38 @@ export const RULES = [{
     ["Quelqu'un ne joue pas son tour ?", "Après une minute, tout le monde peut passer son tour. Pour le vote, c'est après deux minutes."],
     ["Et si je suis éliminé ?", "Tu suis la fin de la manche sans donner d'indice ni voter. Garde ton mot pour toi : la manche continue."],
     ["Le même mot peut-il revenir ?", "Pas avant longtemps. Le site se souvient des mots déjà joués et les évite tant que les thèmes cochés en ont d'autres."],
+  ],
+}, {
+  id: "ultimate-bravery", name: "Ultimate Bravery", title: "Les règles d'Ultimate Bravery",
+  pitch: "Le site tire au hasard ton champion, tes objets, tes runes et tes sorts. Tu joues la game avec, sans discuter. Seul ou jusqu'à 5 dans la même équipe.",
+  steps: [
+    ["Choisissez votre rôle", "Dans le salon, chacun prend son rôle et sa difficulté, ou laisse le site décider. Deux joueurs ne peuvent pas prendre le même rôle."],
+    ["Découvrez vos tirages", "L'hôte lance le tirage. Tout le monde voit les champions et les builds des autres."],
+    ["Relancez si c'est trop dur", "Tu peux refaire tout ton tirage une seule fois. Si tu n'as pas le champion, ou s'il est banni, change seulement de champion, autant de fois qu'il le faut."],
+    ["Jouez la game", "Clique sur « La partie LoL commence » quand vous êtes prêts : les tirages sont alors bloqués. Garde la page ouverte pour suivre ton build."],
+    ["Faites le bilan", "Après la game, un joueur indique victoire ou défaite, et chacun dit s'il a respecté son tirage."],
+  ],
+  rolesIntro: "Chacun choisit la sienne. Avec Random, le site choisit pour toi.",
+  rolesTitle: "Les difficultés",
+  roles: [
+    { dog: 0, name: "OK", text: "Un champion à sa place, avec des objets et des runes de son type, et Saut éclair. C'est bizarre, mais ça se joue.", points: "1 point de plus en cas de victoire." },
+    { dog: 10, name: "Hard", text: "Le vrai Ultimate Bravery : tout est tiré au hasard, sans aucune logique.", points: "2 points de plus en cas de victoire." },
+    { dog: 7, name: "Enfer", text: "Un champion hors de son rôle, les objets du mauvais type de dégâts, et pas de Saut éclair.", points: "3 points de plus en cas de victoire." },
+  ],
+  more: [
+    ["Ce qu'il faut respecter", "Achète les objets dans l'ordre et n'en change pas.\nMets tous tes points dans la première compétence indiquée, puis la deuxième, puis la troisième. L'ultime se monte normalement.\nPrends les sorts d'invocateur et les runes du tirage.\nN'achète pas de balise. La relique gratuite est autorisée.\nNe vote jamais la reddition."],
+    ["Copier le build dans LoL", "Le bouton « Copier les objets pour LoL » prépare un set d'objets. Dans le client, va dans Collection puis Objets, importe un set et colle : ton build s'affichera dans la boutique."],
+  ],
+  points: [
+    ["Tu as respecté ton tirage, même en cas de défaite", 1],
+    ["Tu l'as respecté et vous gagnez, en OK", 1],
+    ["Tu l'as respecté et vous gagnez, en Hard", 2],
+    ["Tu l'as respecté et vous gagnez, en Enfer", 3],
+  ],
+  questions: [
+    ["La game finit avant mon sixième objet ?", "Ton tirage est respecté si tu as acheté dans l'ordre tout ce que tu pouvais."],
+    ["Et l'objet de départ ?", "En jungle et en support, le site t'en donne un. Vends-le quand il te faut la place pour finir ton build. Dans les autres rôles, prends celui que tu veux."],
+    ["Les objets sont-ils à jour ?", "Le site prend les champions, les objets et les runes chez Riot, et vérifie plusieurs fois par jour s'il y a un nouveau patch. Il ne tire jamais deux objets que la boutique refuse de vendre ensemble."],
+    ["C'est officiel ?", "Non. DOGaming n'est ni approuvé ni parrainé par Riot Games. League of Legends et ses images appartiennent à Riot Games."],
   ],
 }];

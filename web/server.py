@@ -22,9 +22,11 @@ LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 COOKIE = "site_session"
 IDLE_SECONDS = 24 * 3600  # un salon oublié disparaît
+EMPTY_SECONDS = 180  # un salon où plus personne n'a la page ouverte disparaît
+REFRESH_SECONDS = 6 * 3600
 MAX_ROOMS_PER_HOST = 3
 HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' https://ddragon.leagueoflegends.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-cache",
@@ -37,6 +39,7 @@ class Room:
     creator_id: int
     game: RoomGame
     touched_at: float
+    empty_since: float | None = None  # pas gardé en base : le compte repart à zéro après un redémarrage
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -55,6 +58,7 @@ class Site:
         self.rooms: dict[str, Room] = {}
         self.clients: set[Client] = set()
         self._ticker: asyncio.Task | None = None
+        self._refresher: asyncio.Task | None = None
 
     # ── Démarrage et arrêt ───────────────────────────────────────────────
     async def start(self) -> None:
@@ -74,11 +78,13 @@ class Site:
 
     def start_ticker(self) -> None:
         self._ticker = asyncio.create_task(self._tick_forever())
+        self._refresher = asyncio.create_task(self._refresh_forever())
 
     async def stop(self) -> None:
-        if self._ticker:
-            self._ticker.cancel()
-            await asyncio.gather(self._ticker, return_exceptions=True)
+        tasks = [task for task in (self._ticker, self._refresher) if task]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         for client in list(self.clients):
             await client.ws.close(code=WSCloseCode.GOING_AWAY, message=b"Server shutdown")
 
@@ -90,12 +96,23 @@ class Site:
             except Exception:
                 LOGGER.exception("Tick failed")
 
+    async def _refresh_forever(self) -> None:
+        while True:
+            for game in GAMES.values():
+                try:
+                    await game.refresh()
+                except Exception as error:
+                    # Riot injoignable : le jeu garde ses données actuelles.
+                    LOGGER.warning("%s : données pas mises à jour (%s)", game.game_name, error or type(error).__name__)
+            await asyncio.sleep(REFRESH_SECONDS)
+
     async def tick(self) -> None:
         now = self.clock()
         for room in list(self.rooms.values()):
             try:
                 async with room.lock:
-                    if room.game.cancelled or now - room.touched_at > IDLE_SECONDS:
+                    room.empty_since = None if any(c.room == room.code for c in self.clients) else room.empty_since or now
+                    if room.game.cancelled or now - room.touched_at > IDLE_SECONDS or (room.empty_since and now - room.empty_since >= EMPTY_SECONDS):
                         await self._remove(room)
                     elif room.game.tick(now):
                         await self._changed(room, now)

@@ -2,4 +2,5 @@
 export const GAMES = {
   "among-legends": "Une game de LoL, un rôle secret et des ordres dans tes oreilles. Trouve qui sabote la partie.",
   "imposteur": "Vous avez tous le même mot, sauf un joueur, et il ne le sait pas. De 3 à 6 joueurs, directement sur le site.",
+  "ultimate-bravery": "Le site tire ton champion, tes objets et tes runes. Tu les joues, même si c'est n'importe quoi. Seul ou jusqu'à 5.",
 };

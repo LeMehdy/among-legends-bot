@@ -33,6 +33,7 @@ Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscri
 - Windows peut masquer les notifications pendant un jeu en plein écran ; la voix, elle, passe toujours.
 - **Ajouter un jeu** : écris une classe `RoomGame` (contrat dans `web/rooms.py`) et inscris-la dans `web/games/catalog.py`. La page affiche ce que la classe décrit, sans code à ajouter côté navigateur.
 - **Thèmes de L'Imposteur** : une ligne par thème dans `config/imposteur.yaml`, avec des paires « mot / mot proche ». Les thèmes privés, comme les prénoms d'un groupe, vont dans `data/imposteur-prive.yaml`, qui n'est jamais envoyé sur GitHub.
+- **Ultimate Bravery** : le site récupère tout seul les champions, objets et runes du dernier patch chez Riot et les garde dans `lol.json`, à côté de sa base. Sans Internet, il utilise la copie livrée dans `config/lol.json` ; `python -m web.games.lol_data` la met à jour. DOGaming n'est ni approuvé ni parrainé par Riot Games.
 - **Changer le style** : commence par `web/static/theme.css`. L'image d'un jeu est `web/static/art/<identifiant>.jpg`, sa phrase d'accueil est dans `web/static/games.js`.
 
 ## Tests

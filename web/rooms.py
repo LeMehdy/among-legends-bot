@@ -98,6 +98,7 @@ class RoomGame(ABC):
 
         Clés lues par la page : phase, intro, elapsed, players [{id, name, tags}], cards [{title, text, fields}],
         actions (voir `action`), headline (phrase en grand), board {title, head, rows} (tableau public),
+        sheet (grande fiche illustrée du joueur) et sheets (celles des autres) {name, title, tags, level, image, groups [{label, icons [{name, image}], ordered, extra : replié chez les autres}], copy},
         calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
         """
 
@@ -130,6 +131,10 @@ class RoomGame(ABC):
     async def act_test(self, user_id: int, action_id: str, data: dict[str, Any], now: float) -> None:
         raise ActionError("Ce jeu n'a pas d'outils de test.")
 
+    @classmethod
+    async def refresh(cls) -> None:
+        """Appelé au démarrage puis plusieurs fois par jour : met à jour les données venues d'Internet, si le jeu en a."""
+
     def add_simulated_players(self) -> None:
         """Complète le salon d'une partie de test."""
 
@@ -154,3 +159,115 @@ class RoomGame(ABC):
     @classmethod
     @abstractmethod
     def create(cls, host_id: int, host_name: str, storage) -> RoomGame: ...
+
+
+class PartyGame(RoomGame):
+    """Socle des jeux par manches : on entre et on sort entre deux manches, l'hôte lance la suivante, les points s'additionnent.
+
+    Chaque action `xxx` proposée est exécutée par la méthode `_do_xxx(user_id, name, values, now)`.
+    """
+    MAX_PLAYERS: int
+    LABELS: dict[str, str]  # nom affiché de chaque phase
+    WAIT: dict[str, int] = {}  # secondes par phase, après quoi tout le monde peut débloquer la partie
+    SAVED: tuple[str, ...] = ()  # attributs propres au jeu, à garder après un redémarrage
+    _SHARED = ("host_id", "players", "phase", "total", "number", "step_at", "stalled")
+
+    def __init__(self, storage) -> None:
+        super().__init__()
+        self.storage = storage
+        self.host_id = 0
+        self.players: list[list] = []  # [identifiant, nom]
+        self.phase = "lobby"
+        self.total: dict[int, int] = {}
+        self.number = 0  # manches lancées
+        self.step_at, self.stalled = 0.0, False
+        self._cancelled = False
+
+    @classmethod
+    def create(cls, host_id, host_name, storage):
+        room = cls(storage)
+        room.host_id, room.players = host_id, [[host_id, host_name]]
+        return room
+
+    def dump(self):
+        return {**{key: getattr(self, key) for key in (*self._SHARED, *self.SAVED)}, "messages": self.dump_messages(), "test": self.test}
+
+    @classmethod
+    def load(cls, data, storage):
+        room = cls(storage)
+        for key in (*cls._SHARED, *cls.SAVED):
+            value = data[key]
+            # JSON transforme les identifiants de joueurs en textes.
+            setattr(room, key, {int(k): v for k, v in value.items()} if isinstance(value, dict) else value)
+        room.load_messages(data["messages"])
+        room.test = data["test"]
+        return room
+
+    @property
+    def finished(self):
+        return self.phase == "over"
+
+    @property
+    def cancelled(self):
+        return self._cancelled
+
+    @property
+    def _between_rounds(self) -> bool:
+        return self.phase in ("lobby", "result")
+
+    def _name(self, user_id: int) -> str:
+        return next((name for uid, name in self.players if uid == user_id), "?")
+
+    def _joined(self, user_id: int) -> bool:
+        return any(uid == user_id for uid, _ in self.players)
+
+    def _tags(self, user_id: int) -> list[str]:
+        """Début de la ligne d'un joueur : hôte ou robot, puis ses points."""
+        tags = ["Hôte"] if user_id == self.host_id else ["Simulé"] if user_id < 0 else []
+        if self.number:
+            points = self.total.get(user_id, 0)
+            tags.append(f"{points} point{'s' if points > 1 else ''}")
+        return tags
+
+    def _ranking(self) -> list[list]:
+        return sorted(self.players, key=lambda p: (-self.total.get(p[0], 0), p[1]))
+
+    def _count_points(self, points: dict[int, int]) -> None:
+        for uid, gained in points.items():
+            self.total[uid] = self.total.get(uid, 0) + gained
+
+    def summary(self):
+        return {"phase": self.LABELS[self.phase], "players": [name for _, name in self.players], "size": self.MAX_PLAYERS, "open": self._between_rounds and len(self.players) < self.MAX_PLAYERS}
+
+    @abstractmethod
+    def _actions(self, user_id: int) -> list[dict[str, Any]]:
+        """Actions proposées à ce joueur maintenant."""
+
+    async def act(self, user_id, name, action_id, data, now):
+        values = check_action(self._actions(user_id), action_id, data)
+        await getattr(self, "_do_" + action_id)(user_id, name, values, now)
+
+    def _step(self, phase: str, now: float) -> None:
+        self.phase, self.step_at, self.stalled = phase, now, False
+
+    def tick(self, now):
+        if self.stalled or self.phase not in self.WAIT or now - self.step_at < self.WAIT[self.phase]:
+            return False
+        self.stalled = True
+        return True
+
+    async def _do_join(self, user_id, name, values, now):
+        self.players.append([user_id, name])
+
+    async def _do_leave(self, user_id, name, values, now):
+        self.players = [p for p in self.players if p[0] != user_id]
+        humans = [uid for uid, _ in self.players if uid > 0]
+        self._cancelled = not humans
+        if humans and user_id == self.host_id:
+            self.host_id = humans[0]
+
+    async def _do_cancel(self, user_id, name, values, now):
+        self._cancelled = True
+
+    async def _do_finish(self, user_id, name, values, now):
+        self._step("over", now)

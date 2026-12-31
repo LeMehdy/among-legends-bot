@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from web.rooms import ActionError, RoomGame, action, check_action, field
+from web.rooms import ActionError, PartyGame, action, check_action, field
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger(__name__)
@@ -67,18 +67,15 @@ def gives_the_word_away(clue: str, word: str) -> bool:
     return any(part in said or (len(said) >= 4 and said in part) for part in parts)
 
 
-class WordImpostor(RoomGame):
+class WordImpostor(PartyGame):
     game_id = "imposteur"
     game_name = "L'Imposteur"
-    SAVED = ("host_id", "players", "phase", "themes", "turns", "saddoggo", "word", "other", "theme", "roles", "seats", "out", "columns", "queue", "clues", "suspects", "votes", "tally", "guess", "outcome",
-             "points", "total", "used", "news", "step_at", "stalled", "number")
+    MAX_PLAYERS, LABELS, WAIT = MAX_PLAYERS, LABELS, WAIT
+    SAVED = ("themes", "turns", "saddoggo", "word", "other", "theme", "roles", "seats", "out", "columns", "queue", "clues", "suspects", "votes", "tally", "guess", "outcome",
+             "points", "used", "news")
 
     def __init__(self, storage):
-        super().__init__()
-        self.storage = storage
-        self.host_id = 0
-        self.players: list[list] = []  # [identifiant, nom]
-        self.phase = "lobby"
+        super().__init__(storage)
         self.themes, self.turns, self.saddoggo = ["Animaux", "Nourriture", "Objets du quotidien"], 1, False
         self.word = self.other = self.theme = self.guess = self.outcome = self.news = ""
         self.roles: dict[int, str] = {}
@@ -91,16 +88,7 @@ class WordImpostor(RoomGame):
         self.votes: dict[int, int] = {}
         self.tally: dict[int, list[int]] = {}  # [bons votes, votes] de la manche
         self.points: dict[int, int] = {}  # de la manche
-        self.total: dict[int, int] = {}
         self.used: list[str] = []
-        self.step_at, self.stalled, self.number = 0.0, False, 0
-        self._cancelled = False
-
-    @classmethod
-    def create(cls, host_id, host_name, storage):
-        room = cls(storage)
-        room.host_id, room.players = host_id, [[host_id, host_name]]
-        return room
 
     @classmethod
     async def setup(cls, storage):
@@ -112,36 +100,7 @@ class WordImpostor(RoomGame):
 
     private: Path | None = None
 
-    # ── Sauvegarde ───────────────────────────────────────────────────────
-    def dump(self):
-        return {**{key: getattr(self, key) for key in self.SAVED}, "messages": self.dump_messages(), "test": self.test}
-
-    @classmethod
-    def load(cls, data, storage):
-        room = cls(storage)
-        for key in cls.SAVED:
-            value = data[key]
-            # JSON transforme les identifiants de joueurs en textes.
-            setattr(room, key, {int(k): v for k, v in value.items()} if isinstance(value, dict) else value)
-        room.load_messages(data["messages"])
-        room.test = data["test"]
-        return room
-
-    @property
-    def finished(self):
-        return self.phase == "over"
-
-    @property
-    def cancelled(self):
-        return self._cancelled
-
     # ── Joueurs ──────────────────────────────────────────────────────────
-    def _name(self, user_id: int) -> str:
-        return next((name for uid, name in self.players if uid == user_id), "?")
-
-    def _joined(self, user_id: int) -> bool:
-        return any(uid == user_id for uid, _ in self.players)
-
     @property
     def _alive(self) -> list[int]:
         return [uid for uid in self.seats if uid not in self.out]
@@ -149,14 +108,7 @@ class WordImpostor(RoomGame):
     def _holder(self, role: str) -> int | None:
         return next((uid for uid in self.seats if self.roles[uid] == role), None)
 
-    @property
-    def _between_rounds(self) -> bool:
-        return self.phase in ("lobby", "result")
-
     # ── Écrans ───────────────────────────────────────────────────────────
-    def summary(self):
-        return {"phase": LABELS[self.phase], "players": [name for _, name in self.players], "size": MAX_PLAYERS, "open": self._between_rounds and len(self.players) < MAX_PLAYERS}
-
     def view(self, user_id, now):
         # L'imposteur ne doit pas savoir qui il est : rien ici ne distingue son écran de ceux de la meute.
         ended = self.phase in ("result", "over")
@@ -196,10 +148,7 @@ class WordImpostor(RoomGame):
     def _players(self):
         rows = []
         for uid, name in self.players:
-            tags = ["Hôte"] if uid == self.host_id else ["Simulé"] if uid < 0 else []
-            if self.number:
-                points = self.total.get(uid, 0)
-                tags.append(f"{points} point{'s' if points > 1 else ''}")
+            tags = self._tags(uid)
             if self.phase in ("clues", "vote", "guess"):
                 if uid not in self.seats:
                     tags.append("Jouera à la prochaine manche")
@@ -223,9 +172,8 @@ class WordImpostor(RoomGame):
                           "cells": ["…" if current == [uid, c] else said.get((uid, c), "") for c in range(len(self.columns))]} for uid in self.seats]}
 
     def _results(self):
-        ranking = sorted(self.players, key=lambda p: (-self.total.get(p[0], 0), p[1]))
         scores = []
-        for uid, name in ranking:
+        for uid, name in self._ranking():
             played = uid in self.seats
             scores.append({"name": name, "total": self.total.get(uid, 0), "detail": ROLES[self.roles[uid]] if played else "N'a pas joué cette manche", "lines": [["Cette manche", self.points.get(uid, 0)]] if played else []})
         rows = [{"name": self._name(uid), "cells": [{"text": self._name(self.votes[uid]), "good": self.roles[self.votes[uid]] != MEUTE}]} for uid in self.seats if uid in self.votes]
@@ -271,35 +219,6 @@ class WordImpostor(RoomGame):
         return out
 
     # ── Déroulé ──────────────────────────────────────────────────────────
-    async def act(self, user_id, name, action_id, data, now):
-        values = check_action(self._actions(user_id), action_id, data)
-        await getattr(self, "_do_" + action_id)(user_id, name, values, now)
-
-    def _step(self, phase: str, now: float) -> None:
-        self.phase, self.step_at, self.stalled = phase, now, False
-
-    def tick(self, now):
-        if self.stalled or self.phase not in WAIT or now - self.step_at < WAIT[self.phase]:
-            return False
-        self.stalled = True
-        return True
-
-    async def _do_join(self, user_id, name, values, now):
-        self.players.append([user_id, name])
-
-    async def _do_leave(self, user_id, name, values, now):
-        self.players = [p for p in self.players if p[0] != user_id]
-        humans = [uid for uid, _ in self.players if uid > 0]
-        self._cancelled = not humans
-        if humans and user_id == self.host_id:
-            self.host_id = humans[0]
-
-    async def _do_cancel(self, user_id, name, values, now):
-        self._cancelled = True
-
-    async def _do_finish(self, user_id, name, values, now):
-        self._step("over", now)
-
     async def _do_start(self, user_id, name, values, now):
         self.themes, self.turns, self.saddoggo = values["themes"], int(values["turns"]), values["saddoggo"] == "yes"
         await self._new_round(now)
@@ -455,8 +374,7 @@ class WordImpostor(RoomGame):
             self.points = {self._holder(SADDOGGO): INFILTRE_POINTS}
         else:
             self.points = {uid: INFILTRE_POINTS for uid in self._alive if self.roles[uid] != MEUTE}
-        for uid, points in self.points.items():
-            self.total[uid] = self.total.get(uid, 0) + points
+        self._count_points(self.points)
         self._step("result", now)
         for uid in self.seats:
             self.tell(uid, "🏁 Résultat", "La manche est finie. Tout est sur le site.", now)

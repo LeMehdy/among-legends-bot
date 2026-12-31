@@ -165,9 +165,9 @@ async function drawBest() {
 function drawRoom() {
   if (!$("room-head")) {
     const order = el("div", { class: "order" }, el("div", { id: "room-head", class: "stack" }), el("div", { id: "latest", class: "stack", "aria-live": "polite" }));
-    clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }),
+    clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }), el("div", { id: "sheet" }),
       el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "board", class: "stack" }), el("div", { id: "cards", class: "stack" })),
-        el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }), el("div", { id: "side", hidden: !state.calm }))));
+        el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }), el("div", { id: "side", hidden: !state.calm }))), el("div", { id: "sheets", class: "stack" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : order).append($("sound"));
     drawn = {};
@@ -187,6 +187,8 @@ function drawRoom() {
     const [first, ...rest] = state.headline ? text.split("\n") : [text];
     return [el("div", { class: image ? "pictured" : null }, image && el("img", { src: `/static/art/${image}.png`, alt: "" }), el("p", { class: "latest" }, first)), rest.length > 0 && el("p", { class: "after" }, rest.join("\n"))];
   });
+  zone("sheet", state.sheet, sheet => sheet && !secret && drawSheet(sheet, true));
+  zone("sheets", state.sheets, sheets => sheets?.length > 0 && [el("h2", {}, sheets.length > 1 ? "Les autres" : "L'autre joueur"), el("div", { class: "sheets" }, sheets.map(sheet => drawSheet(sheet)))]);
   zone("board", state.board, board => board && drawBoard(board));
   zone("players", [state.players, state.size], ([players, size]) => { const dog = dogs(players.map(p => p.name)); return [el("h2", {}, `Joueurs (${players.length}/${size})`), el("ul", { class: "plain players" }, players.map(p =>
     el("li", { class: p.online ? null : "away" }, dog(p.name), el("div", {}, el("strong", {}, p.name), el("span", { class: "muted" }, [...p.tags, ...(p.online ? [] : ["Absent"])].join(" · "))))))]; });
@@ -194,6 +196,20 @@ function drawRoom() {
   zone("actions", state.actions, actions => secret ? null : actions.map(a => drawAction(a)));
   zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && el("div", { class: "panel" }, el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))));
   zone("results", [state.scores, state.table, state.notes], drawResults);
+}
+
+// Une fiche illustrée : grande image, puis des rangées d'icônes nommées.
+function drawSheet(sheet, mine = false) {
+  const note = el("p", { role: "status" });
+  const icon = ({ name, image }) => el("li", {}, el("img", { src: image, alt: "", loading: mine ? null : "lazy" }), el("span", {}, name));
+  const groups = list => el("div", { class: "groups" }, list.map(group => el("section", {}, el("h3", {}, group.label), el(group.ordered ? "ol" : "ul", { class: `icons${group.small ? " small" : ""}` }, group.icons.map(icon)))));
+  const extra = sheet.groups.filter(group => group.extra);
+  return el("article", { class: `panel sheet level-${sheet.level}${mine ? " mine" : ""}` }, el("img", { class: "splash", src: sheet.image, alt: "" }),
+    el("div", { class: "stack" }, el("div", { class: "row" }, el("h2", {}, mine ? sheet.title : `${sheet.name} : ${sheet.title}`), sheet.tags.map(tag => el("span", { class: "tag" }, tag))),
+      groups(mine ? sheet.groups : sheet.groups.filter(group => !group.extra)), !mine && extra.length > 0 && el("details", {}, el("summary", {}, "Voir ses runes"), groups(extra)),
+      mine && sheet.copy && el("div", { class: "row" }, el("button", { onclick: run(async () => {
+        try { await navigator.clipboard.writeText(sheet.copy.text); note.textContent = sheet.copy.done; } catch { note.textContent = "Le navigateur refuse la copie sur cette page."; }
+      }) }, sheet.copy.label), note)));
 }
 
 const drawBoard = ({ title, head, rows }) => [el("h2", {}, title), el("div", { class: "scroll" }, el("table", { class: "board" }, el("thead", {}, el("tr", {}, el("th", {}, "Joueur"), head.map(name => el("th", {}, name)))),
@@ -317,7 +333,7 @@ function drawRules(id) {
   clear(tabs("regles", RULES, game.id),
     el("section", { class: "stack" }, el("h1", {}, game.title), el("p", { class: "lead" }, game.pitch)),
     el("section", { class: "stack" }, el("h2", {}, "Une partie, étape par étape"), el("ol", { class: "steps panel" }, game.steps.map(([title, text]) => el("li", {}, el("h3", {}, title), el("p", {}, text))))),
-    el("section", { class: "stack" }, el("h2", {}, "Les rôles"), el("p", {}, game.rolesIntro), el("div", { class: "roles" }, game.roles.map(role => el("article", { class: "panel role" }, face(role.dog, "big"), el("div", { class: "stack" }, el("h3", {}, role.name), el("p", {}, role.text), el("p", { class: "worth" }, role.points)))))),
+    el("section", { class: "stack" }, el("h2", {}, game.rolesTitle || "Les rôles"), el("p", {}, game.rolesIntro), el("div", { class: "roles" }, game.roles.map(role => el("article", { class: "panel role" }, face(role.dog, "big"), el("div", { class: "stack" }, el("h3", {}, role.name), el("p", {}, role.text), el("p", { class: "worth" }, role.points)))))),
     ...game.more.map(([title, text]) => el("section", { class: "stack" }, el("h2", {}, title), el("p", {}, text))),
     el("section", { class: "stack" }, el("h2", {}, "Les points"), el("div", { class: "scroll" }, el("table", { class: "wrap" }, el("tbody", {}, game.points.map(([text, points]) => el("tr", {}, el("td", {}, text), el("td", { class: `num ${tone(points)}` }, signed(points)))))))),
     el("section", { class: "stack" }, el("h2", {}, "Pour éviter les disputes"), el("div", { class: "panel" }, game.questions.map(([question, answer]) => el("div", {}, el("h3", {}, question), el("p", {}, answer))))));
@@ -360,7 +376,7 @@ function draw() {
   if (!state) return;
   if (state.type === "gone") {
     disconnect();
-    clear(el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée ou oubliée trop longtemps."), el("p", {}, el("a", { href: "#/" }, "Voir les salons")));
+    clear(el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée, ou le salon est resté vide plus de 3 minutes."), el("p", {}, el("a", { href: "#/" }, "Voir les salons")));
   } else if (state.type === "home") drawHome();
   else { drawRoom(); alerts.receive(`${state.code}/${as || ""}`, state.messages, quiet, state.calm); quiet = false; }
 }

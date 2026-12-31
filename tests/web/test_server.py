@@ -125,6 +125,39 @@ async def test_forgotten_room_disappears(world):
     assert (await last(ws))["type"] == "gone" and not site.rooms
 
 
+async def test_empty_room_disappears_after_three_minutes(world):
+    site, player, clock, storage = world
+    nox = await player("Nox")
+    _, created = await nox.post("/api/rooms", game="among-legends")
+    code = created["code"]
+    ws = await nox.ws(code)
+    clock[0] += 600
+    await site.tick()
+    assert code in site.rooms  # quelqu'un regarde
+    await ws.close()
+    await site.tick()
+    clock[0] += 179
+    await site.tick()
+    assert code in site.rooms
+    ws = await nox.ws(code)  # revenir remet le compte à zéro
+    await last(ws)
+    await site.tick()
+    await ws.close()
+    await site.tick()
+    clock[0] += 179
+    await site.tick()
+    assert code in site.rooms
+    # Un redémarrage aussi, même après un long arrêt.
+    clock[0] += 3600
+    again = Site(storage, lambda: clock[0])
+    await again.start()
+    await again.tick()
+    assert code in again.rooms
+    clock[0] += 180
+    await again.tick()
+    assert not again.rooms
+
+
 @pytest.mark.parametrize("payload", [{"action": "vote"}, {"action": "__init__"}, {"action": 3}, [], {"action": "join", "data": [1]}])
 async def test_bad_actions_are_refused_politely(world, payload):
     _, player, *_ = world
@@ -289,7 +322,7 @@ async def test_impostor_round_with_three_accounts_counts_in_its_own_scores(world
     for other in ("among-legends", "inconnu"):
         page = await (await nox.client.get(f"/api/scores?game={other}")).json()
         assert page["game"] == "Among Legends" and page["board"] == []
-    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == ["Among Legends", "L'Imposteur"]
+    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == ["Among Legends", "L'Imposteur", "Ultimate Bravery"]
 
 
 async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
