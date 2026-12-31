@@ -322,7 +322,7 @@ async def test_impostor_round_with_three_accounts_counts_in_its_own_scores(world
     for other in ("among-legends", "inconnu"):
         page = await (await nox.client.get(f"/api/scores?game={other}")).json()
         assert page["game"] == "Among Legends" and page["board"] == []
-    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == ["Among Legends", "L'Imposteur", "Ultimate Bravery"]
+    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == ["Among Legends", "L'Imposteur", "Ultimate Bravery", "Wavelength"]
 
 
 async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
@@ -345,3 +345,42 @@ async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
 
 def test_every_picture_exists():
     assert all((STATIC / "art" / f"dog{i}.png").exists() for i in range(AVATARS))
+
+
+async def test_the_dial_moves_live_for_the_others(world):
+    site, player, clock, storage = world
+    players = {name: await player(name) for name in ("Nox", "Lila", "Sam")}
+    nox = players["Nox"]
+    code = (await nox.post("/api/rooms", game="wavelength"))[1]["code"]
+    url = f"/api/rooms/{code}/act"
+    for name in ("Lila", "Sam"):
+        assert (await players[name].post(url, action="join", data={}))[0] == 200
+    assert (await nox.post(url, action="start", data={"mode": "together", "packs": ["Classique"]}))[0] == 200
+    game = site.rooms[code].game
+    psychic = game._name(game.psychic)
+    assert (await players[psychic].post(url, action="clue", data={"text": "un sauna"}))[0] == 200
+    mover, watcher = [name for name in players if name != psychic]
+    sockets = {name: await p.ws(code) for name, p in players.items()}
+    for ws in sockets.values():
+        await last(ws)
+    saved = game.dump()["value"]
+    for text in ("pas du json", "[1]", '{"live": "x"}', '{"live": NaN}', "3"):
+        await sockets[mover].send_str(text)
+    await sockets[psychic].send_json({"live": 1})
+    await sockets[mover].send_json({"live": 72.5})
+    for name in (psychic, watcher):
+        assert await sockets[name].receive_json(timeout=2) == {"type": "live", "round": 1, "value": 72.5, "by": mover}
+    assert saved == 50 and game.value == 72.5
+    # Trop de gestes dans la même seconde : le surplus est ignoré.
+    for value in range(200):
+        await sockets[mover].send_json({"live": value / 4})
+    async with asyncio.timeout(3):
+        while max(client.gestures[1] for client in site.clients) < 200:
+            await asyncio.sleep(0.01)
+    assert game.value < 15
+    clock[0] += 1
+    await sockets[mover].send_json({"live": 33})
+    seen = None
+    while seen != 33:
+        seen = (await sockets[watcher].receive_json(timeout=2))["value"]
+    assert game.value == 33

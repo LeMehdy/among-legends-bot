@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from aiohttp import WSCloseCode, web
+from aiohttp import WSCloseCode, WSMsgType, web
 
 from game.storage import Storage
 from web.accounts import INVITE_ALPHABET, SESSION_SECONDS, Account, AccountError, Accounts
@@ -21,6 +21,7 @@ from web.rooms import ActionError, RoomGame
 LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 COOKIE = "site_session"
+LIVE_PER_SECOND = 60  # gestes en direct acceptés par page
 IDLE_SECONDS = 24 * 3600  # un salon oublié disparaît
 EMPTY_SECONDS = 180  # un salon où plus personne n'a la page ouverte disparaît
 REFRESH_SECONDS = 6 * 3600
@@ -50,6 +51,9 @@ class Client:
     token: str
     room: str | None  # None : page d'accueil
     viewer: int = 0  # joueur affiché : soi-même, ou un joueur simulé dans sa partie de test
+    gestures: tuple[int, int] = (0, 0)  # seconde en cours, gestes reçus pendant cette seconde
+    outbox: dict | None = None  # dernier geste d'un autre joueur, pas encore envoyé
+    sender: asyncio.Task | None = None
 
 
 class Site:
@@ -305,13 +309,44 @@ class Site:
         self.clients.add(client)
         try:
             await self._announce(client)
-            async for _ in ws:  # la page n'envoie rien, on attend juste la fermeture
-                pass
+            async for message in ws:  # la page n'envoie que des gestes en direct, tout le reste passe par l'API
+                if message.type is WSMsgType.TEXT:
+                    self._gesture(client, message.data)
         finally:
             self.clients.discard(client)
             if room := self.rooms.get(client.room or ""):
                 await self.publish(room)
         return ws
+
+    def _gesture(self, client: Client, text: str) -> None:
+        """Montre tout de suite aux autres le geste d'un joueur, sans rien écrire en base."""
+        now = self.clock()
+        second, count = client.gestures
+        client.gestures = (int(now), count + 1 if int(now) == second else 1)
+        room = self.open_room(client.room, client.account)
+        if room is None or client.gestures[1] > LIVE_PER_SECOND:
+            return
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return
+        shown = room.game.live(client.viewer, data.get("live"), now) if isinstance(data, dict) else None
+        if shown is None:
+            return
+        for other in self.clients:
+            if other.room == room.code and other is not client:
+                other.outbox = {"type": "live", **shown}
+                if other.sender is None or other.sender.done():
+                    other.sender = asyncio.create_task(self._flush(other))
+
+    async def _flush(self, client: Client) -> None:
+        """Une page lente saute des étapes au lieu de prendre du retard."""
+        while client.outbox is not None:
+            shown, client.outbox = client.outbox, None
+            try:
+                await asyncio.wait_for(client.ws.send_json(shown), 5)
+            except (ConnectionError, RuntimeError, asyncio.TimeoutError):
+                return
 
     async def _announce(self, client: Client) -> None:
         room = self.rooms.get(client.room or "")

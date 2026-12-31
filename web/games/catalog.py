@@ -2,5 +2,6 @@
 from web.games.among_legends import AmongLegends
 from web.games.bravery import UltimateBravery
 from web.games.imposteur import WordImpostor
+from web.games.wavelength import Wavelength
 
-GAMES = {game.game_id: game for game in (AmongLegends, WordImpostor, UltimateBravery)}
+GAMES = {game.game_id: game for game in (AmongLegends, WordImpostor, UltimateBravery, Wavelength)}

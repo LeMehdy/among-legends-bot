@@ -97,8 +97,9 @@ class RoomGame(ABC):
         """Tout ce que CE joueur a le droit de voir, et rien d'autre.
 
         Clés lues par la page : phase, intro, elapsed, players [{id, name, tags}], cards [{title, text, fields}],
-        actions (voir `action`), headline (phrase en grand), board {title, head, rows} (tableau public),
+        actions (voir `action`), headline (phrase en grand), board {title, label, head, rows} (tableau public),
         sheet (grande fiche illustrée du joueur) et sheets (celles des autres) {name, title, tags, level, image, groups [{label, icons [{name, image}], ordered, extra : replié chez les autres}], copy},
+        dial (cadran à curseur, voir web/static/dial.js),
         calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
         """
 
@@ -130,6 +131,10 @@ class RoomGame(ABC):
 
     async def act_test(self, user_id: int, action_id: str, data: dict[str, Any], now: float) -> None:
         raise ActionError("Ce jeu n'a pas d'outils de test.")
+
+    def live(self, user_id: int, value: Any, now: float) -> dict[str, Any] | None:
+        """Geste continu envoyé pendant qu'un joueur bouge quelque chose. Renvoie ce que les autres doivent voir tout de suite, ou None s'il est refusé."""
+        return None
 
     @classmethod
     async def refresh(cls) -> None:

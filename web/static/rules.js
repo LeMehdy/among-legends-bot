@@ -108,4 +108,28 @@ export const RULES = [{
     ["Les objets sont-ils à jour ?", "Le site prend les champions, les objets et les runes chez Riot, et vérifie plusieurs fois par jour s'il y a un nouveau patch. Il ne tire jamais deux objets que la boutique refuse de vendre ensemble."],
     ["C'est officiel ?", "Non. DOGaming n'est ni approuvé ni parrainé par Riot Games. League of Legends et ses images appartiennent à Riot Games."],
   ],
+}, {
+  id: "wavelength", name: "Wavelength", title: "Les règles de Wavelength",
+  pitch: "Une cible se cache quelque part entre deux extrêmes. Un joueur la voit et donne un indice. Les autres placent le curseur là où ils pensent qu'elle est.",
+  steps: [
+    ["Une carte est tirée", "Par exemple « Froid » d'un côté et « Chaud » de l'autre. La cible tombe au hasard entre les deux."],
+    ["Un joueur donne un indice", "Lui seul voit la cible. Si elle est presque tout à droite, il peut dire « un sauna ». Il peut changer de carte une fois."],
+    ["Les autres placent le curseur", "Discutez en vocal et faites glisser le chien. Tout le monde le voit bouger en direct. Celui qui a donné l'indice n'aide pas."],
+    ["L'autre équipe parie", "En mode Deux équipes, elle dit si la cible est plutôt à gauche ou à droite du curseur."],
+    ["Le volet s'ouvre", "La cible apparaît et les points tombent. Le tour passe à l'autre équipe, et chacun donne l'indice à son tour."],
+  ],
+  rolesTitle: "Les deux modes", rolesIntro: "L'hôte choisit au début de chaque partie.",
+  roles: [
+    { dog: 5, name: "Deux équipes", text: "À partir de 4 joueurs. Les Croquettes contre les Papouilles, chacune son tour.", points: "La première équipe à 10 points gagne." },
+    { dog: 8, name: "Tous ensemble", text: "À partir de 2 joueurs. Toute la meute joue du même côté.", points: "7 manches pour faire le plus gros score sur 28." },
+  ],
+  more: [
+    ["Un bon indice", "Une seule idée, courte.\nPas de nombre ni de pourcentage.\nPas les mots écrits sur la carte.\nPense à ce que les autres vont comprendre, pas seulement à ce que toi tu penses."],
+  ],
+  points: [["Le curseur est au centre de la cible", 4], ["Juste à côté du centre", 3], ["Au bord de la cible", 2], ["L'autre équipe a parié du bon côté, sauf si le curseur est au centre", 1]],
+  questions: [
+    ["Qui marque les points ?", "Toute l'équipe, donc chacun de ses joueurs dans le classement du site."],
+    ["Deux joueurs bougent le curseur en même temps ?", "Le premier le garde tant qu'il bouge. Son chien apparaît sur le curseur. Dès qu'il s'arrête, un autre peut le prendre."],
+    ["Quelqu'un ne répond plus ?", "Après un moment, un bouton permet aux autres de passer la manche ou de continuer."],
+  ],
 }];

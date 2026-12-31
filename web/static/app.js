@@ -1,10 +1,11 @@
 // Affiche ce que le serveur décrit. Aucune règle de jeu ici : un nouveau jeu n'a pas besoin de toucher à ce fichier.
 import * as alerts from "./alerts.js";
+import { createDial } from "./dial.js";
 import { GAMES } from "./games.js";
 import { RULES } from "./rules.js";
 
 const $ = id => document.getElementById(id);
-let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {};
+let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null;
 
 // ── Outils ───────────────────────────────────────────────────────────────
 function el(tag, props = {}, ...children) {
@@ -165,15 +166,15 @@ async function drawBest() {
 function drawRoom() {
   if (!$("room-head")) {
     const order = el("div", { class: "order" }, el("div", { id: "room-head", class: "stack" }), el("div", { id: "latest", class: "stack", "aria-live": "polite" }));
-    clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }), el("div", { id: "sheet" }),
+    clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }), el("div", { id: "sheet" }), el("div", { id: "dial" }),
       el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "board", class: "stack" }), el("div", { id: "cards", class: "stack" })),
         el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }), el("div", { id: "side", hidden: !state.calm }))), el("div", { id: "sheets", class: "stack" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : order).append($("sound"));
-    drawn = {};
+    drawn = {}; dial = null;
   }
   // L'image du décor porte le nom du jeu, comme sur l'accueil.
-  $("scene").className = `scene ${state.game_id || state.game.toLowerCase().replaceAll(" ", "-")}${state.elapsed !== null ? " playing" : ""}`;
+  $("scene").className = `scene ${state.game_id || state.game.toLowerCase().replaceAll(" ", "-")}${state.elapsed !== null ? " playing" : ""}${state.dial ? " compact" : ""}`;
   const secret = alerts.isHidden();
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
@@ -189,6 +190,7 @@ function drawRoom() {
   });
   zone("sheet", state.sheet, sheet => sheet && !secret && drawSheet(sheet, true));
   zone("sheets", state.sheets, sheets => sheets?.length > 0 && [el("h2", {}, sheets.length > 1 ? "Les autres" : "L'autre joueur"), el("div", { class: "sheets" }, sheets.map(sheet => drawSheet(sheet)))]);
+  drawDial(state.dial, secret);
   zone("board", state.board, board => board && drawBoard(board));
   zone("players", [state.players, state.size], ([players, size]) => { const dog = dogs(players.map(p => p.name)); return [el("h2", {}, `Joueurs (${players.length}/${size})`), el("ul", { class: "plain players" }, players.map(p =>
     el("li", { class: p.online ? null : "away" }, dog(p.name), el("div", {}, el("strong", {}, p.name), el("span", { class: "muted" }, [...p.tags, ...(p.online ? [] : ["Absent"])].join(" · "))))))]; });
@@ -196,6 +198,21 @@ function drawRoom() {
   zone("actions", state.actions, actions => secret ? null : actions.map(a => drawAction(a)));
   zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && el("div", { class: "panel" }, el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))));
   zone("results", [state.scores, state.table, state.notes], drawResults);
+}
+
+// Le cadran garde son élément d'un état à l'autre, sinon son animation repartirait de zéro.
+function drawDial(data, secret) {
+  if (!data) { $("dial").replaceChildren(); dial = null; return; }
+  const dog = dogs(state.players.map(p => p.name)), viewer = state.players.find(p => String(p.id) === as)?.name || me.name;
+  if (!dial) {
+    const mine = dial = createDial(value => {
+      if (dial !== mine || socket?.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({ live: value }));
+      mine.take(viewer, () => dogs(state.players.map(p => p.name))(viewer));
+    });
+    $("dial").replaceChildren(dial.node);
+  }
+  dial.update(data, { rider: dog(data.by || data.author), author: dog(data.author) }, secret);
 }
 
 // Une fiche illustrée : grande image, puis des rangées d'icônes nommées.
@@ -212,7 +229,7 @@ function drawSheet(sheet, mine = false) {
       }) }, sheet.copy.label), note)));
 }
 
-const drawBoard = ({ title, head, rows }) => [el("h2", {}, title), el("div", { class: "scroll" }, el("table", { class: "board" }, el("thead", {}, el("tr", {}, el("th", {}, "Joueur"), head.map(name => el("th", {}, name)))),
+const drawBoard = ({ title, label, head, rows }) => [el("h2", {}, title), el("div", { class: "scroll" }, el("table", { class: "board" }, el("thead", {}, el("tr", {}, el("th", {}, label || "Joueur"), head.map(name => el("th", {}, name)))),
   el("tbody", {}, rows.map(row => el("tr", { class: row.active ? "me" : row.out ? "out" : null }, el("th", {}, row.name, row.out && el("span", {}, row.out)), row.cells.map(cell => el("td", {}, cell)))))))];
 
 const fields = rows => rows.length > 0 && el("dl", {}, rows.map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value))));
@@ -355,7 +372,9 @@ function connect(room) {
     if (lostSaid) alerts.announce("Connexion revenue.");
     retry = 0; lostSaid = false; clearTimeout(lostTimer); lostTimer = 0;
     $("offline").hidden = true;
-    state = JSON.parse(event.data); stateAt = performance.now();
+    const message = JSON.parse(event.data);
+    if (message.type === "live") return dial?.live(message, () => dogs(state.players.map(p => p.name))(message.by));
+    state = message; stateAt = performance.now();
     if (state.avatars) { me.avatars = state.avatars; drawMe(); }
     draw();
   };
