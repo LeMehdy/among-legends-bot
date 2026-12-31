@@ -6,6 +6,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from game.storage import Storage
 from web.accounts import AVATARS
+from web.games.catalog import GAMES
 from web.server import STATIC, Site
 
 
@@ -322,7 +323,7 @@ async def test_impostor_round_with_three_accounts_counts_in_its_own_scores(world
     for other in ("among-legends", "inconnu"):
         page = await (await nox.client.get(f"/api/scores?game={other}")).json()
         assert page["game"] == "Among Legends" and page["board"] == []
-    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == ["Among Legends", "L'Imposteur", "Ultimate Bravery", "Wavelength"]
+    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == [game.game_name for game in GAMES.values()]
 
 
 async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):

@@ -1,0 +1,18 @@
+# Questions du mode « Nos avis » : on classe dix éléments d'un thème de L'Imposteur, sans bonne réponse.
+# Un thème absent d'ici utilise « Du meilleur au pire ». « Notre groupe » n'apparaît que s'il existe sur ce PC.
+Animaux: ["Du plus mignon au moins mignon", "Avec lequel tu partagerais ta chambre ?", "Du plus dangereux au plus inoffensif", "Lequel ferait le meilleur président ?"]
+Nourriture: ["Du meilleur au pire", "Ce que tu pourrais manger tous les jours", "Le meilleur après une soirée"]
+Boissons et sorties: ["Du meilleur au pire", "Le mieux pour un premier rendez-vous"]
+Objets du quotidien: ["Du plus utile au plus inutile", "Le plus utile face à des zombies"]
+Lieux: ["Où tu voudrais aller maintenant", "Le meilleur endroit pour se cacher"]
+Pays et villes: ["Où tu rêves d'aller", "Où tu voudrais habiter"]
+Métiers: ["Le métier de tes rêves", "Celui que tu ferais le mieux", "Du plus stressant au plus tranquille"]
+Sports: ["Du plus stylé au plus nul", "Celui où tu te débrouilles le mieux"]
+Célébrités: ["Avec qui tu passerais une soirée", "Qui gagnerait à L'Imposteur ?"]
+Héros et méchants: ["Qui gagnerait la bagarre ?", "Du plus stylé au moins stylé"]
+League of Legends: ["Du plus fun au plus pénible", "Du plus énervant au plus sympa contre toi"]
+Smash Bros: ["Du plus fun au plus pénible", "Qui gagnerait la bagarre ?"]
+JoJo's Bizarre Adventure: ["Du plus stylé au moins stylé", "Qui gagnerait la bagarre ?"]
+Football: ["Du meilleur au pire"]
+Manga: ["Du plus stylé au moins stylé", "Qui gagnerait la bagarre ?"]
+Notre groupe: ["Qui survivrait le plus longtemps aux zombies ?", "Qui serait le meilleur président ?", "Qui répond le plus vite aux messages ?", "Qui gagnerait à Koh-Lanta ?", "Qui a le plus de chances de devenir célèbre ?", "Qui arrive le plus en retard ?", "Qui tient le mieux un secret ?", "Avec qui tu braquerais une banque ?"]

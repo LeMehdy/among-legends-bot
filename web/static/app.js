@@ -3,13 +3,14 @@ import * as alerts from "./alerts.js";
 import { createDial } from "./dial.js";
 import { ask, calmMotion, el } from "./dom.js";
 import { GAMES } from "./games.js";
+import { createLadder, drawReveal } from "./ladder.js";
 import { createPicker } from "./picker.js";
-import { moodButtons, pop } from "./react.js";
+import { closeWheel, moodWheel, pop } from "./react.js";
 import { RULES } from "./rules.js";
 import { createSlots } from "./slots.js";
 
 const $ = id => document.getElementById(id);
-let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
+let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
 try { seat = JSON.parse(sessionStorage.seat || "null"); } catch { /* stockage bloqué */ }
 
 // ── Outils ───────────────────────────────────────────────────────────────
@@ -195,14 +196,14 @@ async function drawBest() {
 function drawRoom() {
   if (!$("room-head")) {
     clear(el("section", { id: "scene" }, el("div", { id: "room-head" }), el("div", { id: "latest", "aria-live": "polite" }), el("div", { id: "players" }), el("div", { id: "crew", class: "row" })), el("div", { id: "sound-slot", class: "slot" }),
-      ...["results", "picker", "sheet", "dial", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
+      ...["results", "picker", "sheet", "dial", "ladder", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : $("sound-slot")).append($("sound"));
-    drawn = {}; dial = null; picker = null; shownSheet = undefined; met = new Set(state.players.map(p => p.id));
+    drawn = {}; dial = null; picker = null; ladder = null; shownSheet = undefined; met = new Set(state.players.map(p => p.id));
   }
   const secret = alerts.isHidden(), waiting = state.phase === "Lobby", chosen = state.actions.find(a => a.fields.some(f => f.look === "map"));
   setWorld(state.game_id || state.game.toLowerCase().replaceAll(" ", "-"));
-  $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial ? " compact" : ""}`;
+  $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial || state.ladder ? " compact" : ""}`;
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
     el("h1", {}, game), el("div", { class: "row" }, el("strong", { class: "phase" }, phase === "Lobby" ? "Salon" : phase), timed && el("strong", { id: "clock", class: "phase" })), intro && el("p", { class: "bubble" }, intro)]);
@@ -223,7 +224,7 @@ function drawRoom() {
   keepSeat(joined && state.players.some(p => p.name === viewer) ? { code: state.code, as, game: state.game } : null);
   zone("crew", [waiting && !state.test && state.players.length < state.size ? me.invite : null, state.reactions?.length ? [state.reactions, dogOf(state.players.map(p => p.name), viewer)] : null, state.code], ([invite, moods, code]) => {
     const note = el("p", { role: "status", class: "bubble" });
-    return [moods && moodButtons(...moods, kind => {
+    return [moods && moodWheel(...moods, kind => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       socket.send(JSON.stringify({ react: kind }));
       showMood(viewer, kind);
@@ -243,11 +244,12 @@ function drawRoom() {
   if (!state.sheet) shownSheet = null;
   zone("sheets", state.sheets, sheets => sheets?.length > 0 && [el("h2", {}, sheets.length > 1 ? "Le reste de l'équipe" : "Ton coéquipier"), el("div", { class: "sheets" }, sheets.map(drawSheet))]);
   drawDial(state.dial, secret);
+  drawLadder(secret ? null : state.ladder);
   zone("board", state.board, board => board && drawBoard(board));
   zone("cards", state.cards, cards => secret ? null : cards.map(card => { const role = RULES.find(game => game.id === state.game_id)?.roles.find(one => card.title.includes(one.name)), text = [el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields)];
     return role ? el("article", { class: `panel secret r${role.dog}` }, el("div", {}, el("img", { src: `/static/art/dog${role.dog}.png`, alt: "" })), el("div", { class: "stack" }, text)) : el("article", { class: "panel" }, text); }));
   // Sortir du salon ne doit pas ressembler à jouer : ces boutons vont tout en bas.
-  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !leaves(a));
+  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !leaves(a) && !a.fields.some(f => f.look === "ladder"));
   zone("actions", rest, actions => { if (secret || !actions.length) return null; const forms = actions.filter(a => a.fields.length), plain = actions.filter(a => !a.fields.length);
     return [forms.length > 0 && el("div", { class: "forms" }, forms.map(a => drawAction(a))), plain.length > 0 && el("div", { class: "go" }, plain.map(a => drawAction(a)))]; });
   zone("exits", state.actions.filter(leaves), actions => actions.map(a => drawAction(a)));
@@ -282,6 +284,27 @@ function drawPicker(action) {
   }
   const dog = dogs(state.players.map(p => p.name)), viewer = state.players.find(p => String(p.id) === as)?.name || me.name;
   picker.update(action, dog(viewer).getAttribute("src"), action.fields[0].others.map(([name, role]) => ({ name, role, picture: dog(name).getAttribute("src") })));
+}
+
+// Amène une zone sous les yeux, une fois qu'elle est dessinée.
+const show = id => requestAnimationFrame(() => $(id)?.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "start" }));
+
+// L'échelle garde aussi son élément ; la révélation, elle, ne se joue qu'une fois par manche.
+function drawLadder(data) {
+  const playing = data && !data.result;
+  if (!playing) ladder = null;
+  if (playing) {
+    if (!ladder) {
+      const mine = ladder = createLadder(slot => api(`/api/rooms/${state.code}/act`, { action: "place", as, tool: false, data: slot }).then(() => true, error => { if (ladder === mine) fail(error.message); return false; }));
+      $("ladder").replaceChildren(ladder.node); drawn.ladder = "";
+      show("ladder");
+    }
+    ladder.update(data);
+  } else zone("ladder", data || null, shown => {
+    if (!shown) return null;
+    show("ladder");
+    return drawReveal(shown, dogs(state.players.map(p => p.name)));
+  });
 }
 
 // Le cadran garde son élément d'un état à l'autre, sinon son animation repartirait de zéro.
@@ -530,6 +553,7 @@ function route() {
   drawMe();
   drawBack();
   $("pops").replaceChildren();
+  closeWheel();
   const section = location.hash.split("/")[1] || "";
   if (section !== shownSection) { scrollTo(0, 0); shownSection = section; }
   const page = location.hash.match(/^#\/(scores|regles)(?:\/([\w-]+))?$/);

@@ -132,4 +132,26 @@ export const RULES = [{
     ["Deux joueurs bougent le curseur en même temps ?", "Le premier le garde tant qu'il bouge. Son chien apparaît sur le curseur. Dès qu'il s'arrête, un autre peut le prendre."],
     ["Quelqu'un ne répond plus ?", "Après un moment, un bouton permet aux autres de passer la manche ou de continuer."],
   ],
+}, {
+  id: "classement", name: "Classement à l'aveugle", title: "Les règles du Classement à l'aveugle",
+  pitch: "Dix noms arrivent un par un. Tu dois placer chacun de 1 à 10 avant de voir le suivant, et tu ne peux plus le déplacer. Le 1er semblait évident ? Attends la suite.",
+  steps: [
+    ["Un sujet est tiré", "L'hôte coche les catégories. Le sujet s'affiche au début de la manche, par exemple « Films les plus rentables au cinéma »."],
+    ["Un nom apparaît", "Le même pour vous deux, dans le même ordre. Touche la place où tu le vois."],
+    ["Le suivant arrive", "Dès que vous avez placé tous les deux. Les places prises ne se libèrent jamais : garde de la marge."],
+    ["Tout est dévoilé", "Du 10e au 1er, avec les vrais chiffres. Celui qui est le plus proche du vrai classement gagne la manche."],
+  ],
+  rolesTitle: "Les deux façons de jouer", rolesIntro: "L'hôte choisit à chaque manche.",
+  roles: [
+    { dog: 9, name: "Vrais top 10", text: "Films, jeux, sport, pays, réseaux… Il y a une bonne réponse, avec sa source et sa date.", points: "Jusqu'à 30 points par manche." },
+    { dog: 4, name: "Nos avis", text: "Vos thèmes de L'Imposteur, avec une question. Pas de bonne réponse : on compare vos classements.", points: "Pas de points, mais un pourcentage d'entente." },
+  ],
+  more: [["Pour bien placer", "Compte les noms qui restent : au cinquième, il n'y a plus que la moitié des places.\nGarde une place en haut et une en bas pour les surprises.\nUn nom inconnu va souvent au milieu."]],
+  points: [["Le nom est à la bonne place", 3], ["Il est à une place près", 2], ["Il est à deux places près", 1]],
+  questions: [
+    ["Deux noms ont le même chiffre ?", "Ils sont à égalité : les deux places comptent comme bonnes."],
+    ["Un classement a changé depuis ?", "Peut-être. La date de la source est écrite sous le résultat, et c'est elle qui compte."],
+    ["L'autre ne répond plus ?", "Après 45 secondes, un bouton place son nom au hasard."],
+    ["On peut jouer à plus de deux ?", "Pas pour l'instant. Les autres peuvent ouvrir le salon et regarder."],
+  ],
 }];

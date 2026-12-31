@@ -121,6 +121,7 @@ class RoomGame(ABC):
         Clés lues par la page : phase, intro, elapsed, players [{id, name, tags}], cards [{title, text, fields}],
         actions (voir `action`), headline (phrase en grand), board {title, label, head, rows} (tableau public),
         sheet (grande fiche illustrée du joueur) et sheets (celles des autres) {name, title, tags, level, image, groups [{label, icons [{name, image}], ordered, extra : replié chez les autres}], copy},
+        ladder (classement à l'aveugle, voir web/static/ladder.js),
         dial (cadran à curseur, voir web/static/dial.js),
         calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
         """
