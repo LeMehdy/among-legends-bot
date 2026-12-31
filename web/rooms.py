@@ -98,7 +98,7 @@ class RoomGame(ABC):
 
         Clés lues par la page : phase, intro, elapsed, players [{id, name, tags}], cards [{title, text, fields}],
         actions (voir `action`), headline (phrase en grand), board {title, head, rows} (tableau public),
-        calm (vrai si la voix est un simple confort), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
+        calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
         """
 
     @abstractmethod

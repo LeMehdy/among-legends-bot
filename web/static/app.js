@@ -167,8 +167,8 @@ function drawRoom() {
     const order = el("div", { class: "order" }, el("div", { id: "room-head", class: "stack" }), el("div", { id: "latest", class: "stack", "aria-live": "polite" }));
     clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }),
       el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "board", class: "stack" }), el("div", { id: "cards", class: "stack" })),
-        el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }), el("div", { id: "side", class: "panel", hidden: !state.calm }))));
-    // Quand la voix est facultative, son bloc laisse la place au jeu.
+        el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }), el("div", { id: "side", hidden: !state.calm }))));
+    // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : order).append($("sound"));
     drawn = {};
   }

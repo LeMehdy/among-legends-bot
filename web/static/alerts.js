@@ -67,7 +67,7 @@ function notify(message) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     // Écran caché : la notification ne montre rien, au cas où l'écran est partagé.
-    const note = new Notification(hidden ? "Nouveau message" : message.title, { body: hidden ? "Il est lu dans ton casque." : message.text, icon: "/static/art/icon.png" });
+    const note = new Notification(hidden ? "Nouveau message" : message.title, { body: hidden ? (calm ? "Il t'attend sur le site." : "Il est lu dans ton casque.") : message.text, icon: "/static/art/icon.png", silent: calm });
     note.onclick = () => { window.focus(); note.close(); };
   } catch { /* certains téléphones n'acceptent pas les notifications d'une page ouverte */ }
 }
@@ -79,26 +79,28 @@ function ready() {
 }
 
 // Messages du salon, du plus récent au plus ancien. Chacun n'est annoncé qu'une fois, même après une coupure.
-export function receive(room, messages, quiet = false, optional = false) {
-  // Voix facultative : le jeu se suit à l'écran, le bloc du son reste discret.
-  if (optional !== calm) { calm = optional; if (!armed && calm) say("La voix est facultative ici : elle te prévient quand c'est à toi de jouer."); }
+// `silent` : ce jeu se suit à l'écran, sans voix ni son. Seules les notifications déjà acceptées restent.
+export function receive(room, messages, quiet = false, silent = false) {
+  if (silent && !calm) synth?.cancel();
+  calm = silent;
+  $("sound").classList.toggle("calm", calm);
   latest = messages[0] || null;
   $("replay").hidden = !armed || !latest;
   // Son déjà activé avant le rechargement, et un clic a eu lieu depuis : on le rallume tout seul.
-  if (!armed && prefs.armed && touched()) arm("Son rallumé.");
+  if (!calm && !armed && prefs.armed && touched()) arm("Son rallumé.");
   $("sound").classList.toggle("off", !armed && !calm);
   const fresh = messages.filter(m => m.id > (heard[room] || 0) && m.age < FRESH).reverse();
-  if (!armed) {
-    if (fresh.length && !calm) say("Le son est coupé et un message t'attend. Active la voix pour l'entendre.");
+  if (!armed && !calm) {
+    if (fresh.length) say("Le son est coupé et un message t'attend. Active la voix pour l'entendre.");
     return;
   }
   if (messages.length) { heard[room] = messages[0].id; keep(); }
   if (!fresh.length || quiet) return;
-  chime();
-  for (const message of fresh) { notify(message); speak(message.text); }
+  if (!calm) chime();
+  for (const message of fresh) { notify(message); if (!calm) speak(message.text); }
 }
 
-export const announce = text => { if (armed) { chime(); speak(text); } };
+export const announce = text => { if (armed && !calm) { chime(); speak(text); } };
 
 export function setup(changed, replayRoom) {
   onHide = changed;
@@ -107,7 +109,7 @@ export function setup(changed, replayRoom) {
   for (const id of ["rate", "volume"]) if (prefs[id]) $(id).value = prefs[id];
   for (const id of ["voice", "rate", "volume"]) $(id).onchange = () => { prefs[id] = $(id).value; keep(); };
   say(prefs.armed ? "Le son est coupé depuis le rechargement de la page. Clique n'importe où pour le rallumer." : "Le son est coupé. Active la voix, puis mets ton casque. Sans ça, tu n'entendras pas tes ordres.");
-  const wake = () => { if (!armed && prefs.armed && !$("sound").hidden) { arm("Son rallumé."); replayRoom(); } };
+  const wake = () => { if (!calm && !armed && prefs.armed && !$("sound").hidden) { arm("Son rallumé."); replayRoom(); } };
   for (const event of ["click", "keyup"]) addEventListener(event, wake);
   $("arm").onclick = async () => {
     if (!armed) arm("Voix activée. Bonne partie.");

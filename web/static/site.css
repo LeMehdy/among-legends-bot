@@ -112,7 +112,7 @@ table.board td { white-space: normal; font-size: 19px; font-weight: 600; overflo
 .pictured { display: flex; align-items: center; gap: 18px; } .pictured img { width: clamp(96px, 13vw, 150px); height: auto; flex: none; } .after { font-size: 20px; font-weight: 600; }
 .rescue { max-width: 560px; } .login summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
 #sound { display: grid; gap: 12px; padding-top: 16px; border-top: 2px solid var(--line); }
-.panel > #sound { padding: 0; border: 0; }
+#side > #sound { padding: 0; border: 0; } #sound.calm > p, #sound.calm .row > :not(#hide) { display: none; }
 #sound.off { margin: 4px 0; padding: 18px; border: 0; border-radius: 22px; background: #ffe45c; --muted: var(--ink); } #sound.off #sound-state { font-size: 19px; font-weight: 700; }
 #sound-help:empty { display: none; } #sound-help { flex-basis: 100%; }
 #sound details { flex-basis: 100%; } #sound summary { cursor: pointer; padding: 10px 0; font-weight: 600; } #sound details[open] { display: grid; gap: 12px; max-width: 420px; }
