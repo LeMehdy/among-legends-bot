@@ -177,7 +177,7 @@ def side_quest_dm_spec(game, user_id: int, texts: Texts) -> EmbedSpec | None:
 
 def event_spec(event, texts: Texts) -> EmbedSpec:
     name = type(event).__name__
-    keys = {"DroidOrder": ("event_droid_title", "droid"), "DoubleFaceSwitch": ("event_double_title", "double_face"), "ThiefWindow": ("event_thief_title", "thief"), "PuppetOrder": ("event_puppet_title", "puppet"), "RoleStolen": ("event_stolen_title", "thief"), "Accusation": ("event_accuse_title", "thief"), "CurseCast": ("event_curse_title", "thief")}
+    keys = {"DroidOrder": ("event_droid_title", "droid"), "DoubleFaceSwitch": ("event_double_title", "double_face"), "ThiefWindow": ("event_thief_title", "thief"), "PuppetOrder": ("event_puppet_title", "puppet"), "RoleStolen": ("event_stolen_title", "thief"), "Accusation": ("event_accuse_title", "thief"), "CurseCast": ("event_curse_title", "thief"), "ThiefUnmasked": ("event_unmasked_title", "thief")}
     title_key, color = keys[name]
     title = texts.get(title_key)
     if name == "ThiefWindow":
@@ -272,6 +272,17 @@ def side_options(game, voter_id: int, texts: Texts) -> tuple[str | None, list[tu
         return None, []
     players = [(p.user_id, p.name) for p in game.players if p.user_id != voter_id]
     return (question, players + [(0, texts.get("side_nobody"))]) if question == "who_is_puppet" else (question, players)
+
+
+def late_players_text(game, texts: Texts) -> str:
+    """Mentionne chaque retardataire avec ce qu'il lui reste à faire ; vide si tout le monde est à jour."""
+    votes, declarations = game.missing_voters(), game.missing_declarations()
+    parts = []
+    for player in game.players:
+        todo = [texts.get(key) for key, missing in (("late_vote", votes), ("late_objective", declarations)) if player.user_id in missing]
+        if todo:
+            parts.append(f"<@{player.user_id}> ({' + '.join(todo)})")
+    return ", ".join(parts)
 
 
 def status_text(game, texts: Texts) -> str:

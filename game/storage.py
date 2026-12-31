@@ -1,6 +1,9 @@
 """Asynchronous SQLite persistence for Among Legends."""
 from __future__ import annotations
 
+import asyncio
+import json
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +72,9 @@ MIGRATIONS = [
     ALTER TABLE games ADD COLUMN puppet_id INTEGER;
     CREATE TABLE side_guesses(game_id INTEGER NOT NULL REFERENCES games(id), voter_id INTEGER NOT NULL, guessed_id INTEGER NOT NULL, correct INTEGER NOT NULL);
     """,
+    """
+    CREATE TABLE active_game(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+    """,
 ]
 
 
@@ -81,6 +87,8 @@ def _iso(value: datetime) -> str:
 class Storage:
     def __init__(self, db: aiosqlite.Connection):
         self._db = db
+        # Une seule connexion : une sauvegarde de partie ne doit pas s'intercaler dans la transaction de record_game.
+        self._lock = asyncio.Lock()
 
     @classmethod
     async def open(cls, path: str) -> Storage:
@@ -98,7 +106,8 @@ class Storage:
         return cls(db)
 
     async def close(self) -> None:
-        await self._db.close()
+        async with self._lock:  # laisse finir une sauvegarde en cours
+            await self._db.close()
 
     async def __aenter__(self) -> Storage:
         return self
@@ -140,7 +149,31 @@ class Storage:
         row = await (await self._db.execute("SELECT * FROM seasons WHERE id=?", (cur.lastrowid,))).fetchone()
         return self._season(row), podium
 
+    async def save_active_game(self, data: dict[str, Any]) -> None:
+        """Conserve la partie en cours pour survivre à un redémarrage."""
+        await self._write_active("INSERT INTO active_game(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", (json.dumps(data),))
+
+    async def clear_active_game(self) -> None:
+        await self._write_active("DELETE FROM active_game", ())
+
+    async def _write_active(self, sql: str, args: tuple) -> None:
+        async def write() -> None:
+            async with self._lock:
+                await self._db.execute(sql, args)
+                await self._db.commit()
+        # shield : l'arrêt du minuteur ne doit pas laisser une transaction ouverte.
+        await asyncio.shield(write())
+
+    async def load_active_game(self) -> dict[str, Any] | None:
+        row = await (await self._db.execute("SELECT data FROM active_game")).fetchone()
+        return json.loads(row["data"]) if row else None
+
     async def record_game(self, game: Any, results: Any, guild_id: int, started_at: datetime, ended_at: datetime) -> int:
+        """Enregistre la partie terminée et efface sa sauvegarde, dans la même transaction."""
+        async with self._lock:
+            return await self._record_game(game, results, guild_id, started_at, ended_at)
+
+    async def _record_game(self, game: Any, results: Any, guild_id: int, started_at: datetime, ended_at: datetime) -> int:
         from .engine import Phase
         if game.phase is not Phase.RESULTS:
             raise ValueError("La partie doit être en phase RESULTS.")
@@ -174,6 +207,7 @@ class Storage:
                 correct = (guessed == game.puppeteer_id if voter == game.puppet_id else
                            guessed == game.puppet_id if game.side_quest_active else guessed == 0)
                 await self._db.execute("INSERT INTO side_guesses VALUES(?,?,?,?)", (game_id, voter, guessed, int(correct)))
+            await self._db.execute("DELETE FROM active_game")
             await self._db.commit()
             return game_id
         except Exception:

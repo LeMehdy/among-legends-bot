@@ -7,16 +7,19 @@ import random
 import time
 from pathlib import Path
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from game.engine import Game, GameError, Phase, load_config
+from game.engine import Game, GameError, Phase, ThiefUnmasked, dump_game, load_config, load_game
 from game.achievements import achievements_to_unlock, load_achievements
-from game.texts import EmbedSpec, Texts, achievements_unlocked_spec, event_spec, panel_spec, recap_spec, role_dm_spec, side_options, side_quest_dm_spec, spectator_live_spec, spectator_reveal_spec, vote_options, votes_spec
+from game.texts import EmbedSpec, Texts, achievements_unlocked_spec, event_spec, late_players_text, panel_spec, recap_spec, role_dm_spec, side_options, side_quest_dm_spec, spectator_live_spec, spectator_reveal_spec, vote_options, votes_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGGER = logging.getLogger(__name__)
+DM_RETRY_SECONDS = 60
+NUDGE_COOLDOWN_SECONDS = 60
 EMBED_COLORS = {"lobby": 0x3498DB, "roles": 0x9B59B6, "in_game": 0xE67E22, "debate": 0xF1C40F, "vote": 0xE74C3C, "results": 0x2ECC71, "cancelled": 0x95A5A6, "side_quest": 0x1ABC9C, "droid": 0x5865F2, "double_face": 0x9B59B6, "thief": 0xE67E22, "puppet": 0x1ABC9C}
 
 
@@ -44,6 +47,64 @@ class GameCog(commands.Cog):
         self.started_at: dt.datetime | None = None
         self.dm_failures: list[int] = []
         self.spectator_message = None
+        self.dm_retry_at: dict[int, float] = {}
+        self.last_nudge = 0.0
+        self.catching_up = False
+
+    async def cog_load(self):
+        """Réactive les boutons des MP et reprend la partie interrompue par un redémarrage."""
+        for view in (RoleView(self, "voleur"), DetectiveView(self), OrderView(self)):
+            self.bot.add_view(view)
+        try:
+            await self.restore()
+        except Exception:
+            LOGGER.exception("Could not restore the active game")
+
+    async def restore(self):
+        """Recharge la partie sauvegardée, son panneau et ses minuteurs."""
+        data = await self.bot.storage.load_active_game()
+        if data is None:
+            return
+        # Tout est relu avant d'être affecté : une sauvegarde illisible ne laisse pas une demi-partie.
+        game = load_game(self.config, data["game"])
+        channel = self.bot.get_partial_messageable(data["channel_id"])
+        started_at = dt.datetime.fromisoformat(data["started_at"]) if data["started_at"] else None
+        self.game, self.channel, self.started_at = game, channel, started_at
+        self.dm_failures = data["dm_failures"]
+        self.panel_message = channel.get_partial_message(data["panel_message_id"])
+        spectator_id = getattr(self.bot.settings, "spectator_channel_id", None)
+        if spectator_id and data["spectator_message_id"]:
+            self.spectator_message = self.bot.get_partial_messageable(spectator_id).get_partial_message(data["spectator_message_id"])
+        self.panel_view = PanelView(self)
+        self.panel_view.configure(game.phase, len(game.players) == self.config.rules.player_count, bool(self.dm_failures))
+        self.bot.add_view(self.panel_view, message_id=data["panel_message_id"])
+        for player in game.players:
+            if curses := game.pending_curses(player.user_id):
+                self.bot.add_view(CurseView(self, player.user_id, curses))
+        if game.phase is Phase.IN_GAME:
+            self.catching_up = True
+            self.timer_loop.start()
+        LOGGER.info("Active game restored in phase %s", game.phase.name)
+        await self.refresh_panel()
+        await channel.send(self.say("announce_restored"))
+
+    async def save(self):
+        """Sauvegarde la partie en cours. Un échec est journalisé sans interrompre le jeu."""
+        storage = getattr(self.bot, "storage", None)
+        # Une fois les résultats affichés, c'est record_game qui efface la sauvegarde : s'il échoue,
+        # un redémarrage ramène au vote et les points ne sont pas perdus.
+        if storage is None or not self.game or not self.panel_message or self.game.phase is Phase.RESULTS:
+            return
+        try:
+            if self.game.phase is Phase.CANCELLED:
+                await storage.clear_active_game()
+                return
+            await storage.save_active_game({
+                "game": dump_game(self.game), "channel_id": self.channel.id, "panel_message_id": self.panel_message.id,
+                "spectator_message_id": self.spectator_message.id if self.spectator_message else None,
+                "started_at": self.started_at.isoformat() if self.started_at else None, "dm_failures": self.dm_failures})
+        except Exception:
+            LOGGER.exception("Could not save the active game")
 
     def say(self, key, **fmt):
         """Formate un texte configuré."""
@@ -70,8 +131,37 @@ class GameCog(commands.Cog):
             user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
             await user.send(content=content, embed=embed, view=view)
             return True
-        except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+        except (discord.HTTPException, aiohttp.ClientError, OSError):
             return False
+
+    async def deliver(self, event) -> bool:
+        """Envoie un événement en MP. En cas d'échec il reste en attente, sans rien dire dans le salon."""
+        user_id = event.recipient_id
+        if not any(other.recipient_id == user_id for other in self.game.pending):
+            if await self.send_dm(user_id, embed=to_embed(event_spec(event, self.texts))):
+                return True
+            self.dm_retry_at[user_id] = time.time() + DM_RETRY_SECONDS
+        # Des événements plus anciens attendent déjà : celui-ci passe après eux.
+        self.game.pending.append(event)
+        await self.save()
+        return False
+
+    async def flush_pending(self):
+        """Tente d'envoyer les événements en attente, dans l'ordre, en espaçant les essais par joueur."""
+        game, now = self.game, time.time()
+        for event in list(game.pending):
+            user_id = event.recipient_id
+            # Entre-temps, « Mon rôle » a pu afficher l'événement.
+            if event not in game.pending or self.dm_retry_at.get(user_id, 0) > now:
+                continue
+            if await self.send_dm(user_id, embed=to_embed(event_spec(event, self.texts))):
+                self.dm_retry_at.pop(user_id, None)
+                if event in game.pending:
+                    game.pending.remove(event)
+                await self.save()
+            else:
+                LOGGER.warning("Could not deliver timed event to %s", user_id)
+                self.dm_retry_at[user_id] = now + DM_RETRY_SECONDS
 
     def role_view_for(self, role_id):
         """Construit les actions privées adaptées au rôle."""
@@ -81,10 +171,15 @@ class GameCog(commands.Cog):
         """Met à jour l'embed unique et ses boutons pour la phase actuelle."""
         if not self.game or not self.panel_message or not self.panel_view:
             return
+        await self.save()
         started = self.started_at.timestamp() if self.started_at else None
         full = len(self.game.players) == self.config.rules.player_count
         self.panel_view.configure(self.game.phase, full, bool(self.dm_failures))
-        await self.panel_message.edit(embed=to_embed(panel_spec(self.game, self.texts, started, self.dm_failures)), view=self.panel_view)
+        try:
+            await self.panel_message.edit(embed=to_embed(panel_spec(self.game, self.texts, started, self.dm_failures)), view=self.panel_view)
+        except (discord.HTTPException, aiohttp.ClientError, OSError):
+            # Un panneau supprimé ou une erreur passagère ne doit pas bloquer la suite (résultats compris).
+            LOGGER.exception("Could not update the game panel")
         await self.refresh_spectator()
 
     async def refresh_spectator(self, cancelled=False):
@@ -125,6 +220,7 @@ class GameCog(commands.Cog):
         sent = await interaction.original_response()
         self.panel_message = self.channel.get_partial_message(sent.id)
         await self.refresh_spectator()
+        await self.save()
 
     @app_commands.command(name="partie", description="Ouvre un lobby Among Legends")
     @app_commands.guild_only()
@@ -136,6 +232,9 @@ class GameCog(commands.Cog):
             return
         self.game = Game(self.config, interaction.user.id)
         self.game.join(interaction.user.id, interaction.user.display_name)
+        # Rien de la partie précédente ne doit se retrouver dans celle-ci, ni dans sa sauvegarde.
+        self.started_at, self.panel_message, self.dm_failures = None, None, []
+        self.dm_retry_at, self.last_nudge, self.catching_up = {}, 0.0, False
         self.channel = interaction.channel
         await self.create_panel(interaction)
 
@@ -154,7 +253,7 @@ class GameCog(commands.Cog):
             player_id = interaction.user.id
             spec = role_dm_spec(self.game, player_id, self.config, self.texts)
             if self.game.player(player_id).role_id == "double_face" and self.game.phase is Phase.IN_GAME:
-                spec.description += "\n" + self.say("alignment", alignment=self.say(f"camp_{self.game.current_allegiance(player_id, time.monotonic())}"))
+                spec.description += "\n" + self.say("alignment", alignment=self.say(f"camp_{self.game.current_allegiance(player_id, time.time())}"))
             embeds = [to_embed(spec)]
             quest = side_quest_dm_spec(self.game, player_id, self.texts)
             if quest:
@@ -168,9 +267,21 @@ class GameCog(commands.Cog):
                         role_view.add_item(item)
                 else:
                     role_view = quest_view
-            await interaction.response.send_message(embeds=embeds, view=role_view, ephemeral=True)
+            waiting = [event for event in self.game.pending if event.recipient_id == player_id][:10 - len(embeds)]
+            embeds += [to_embed(event_spec(event, self.texts)) for event in waiting]
+            await interaction.response.send_message(embeds=embeds, view=role_view or discord.utils.MISSING, ephemeral=True)
+            curses = self.game.pending_curses(player_id)
+            if curses:
+                await interaction.followup.send(self.curse_prompt(curses), view=CurseView(self, player_id, curses), ephemeral=True)
+            if waiting:
+                self.game.pending = [event for event in self.game.pending if event not in waiting]
+                await self.save()
         except GameError as error:
             await self.error(interaction, str(error))
+
+    def curse_prompt(self, curses):
+        """Texte qui accompagne les boutons de malédiction (leurs libellés sont coupés à 80 caractères)."""
+        return "\n".join([self.say("choose_curse"), *(f"• {curse}" for curse in curses)])
 
     @app_commands.command(name="statut", description="État de la partie")
     @app_commands.guild_only()
@@ -225,6 +336,7 @@ class GameCog(commands.Cog):
         """Tire les rôles, envoie les MP et actualise le panneau."""
         await interaction.response.defer(ephemeral=True, thinking=True)
         self.game.assign_roles(random.Random())
+        await self.save()
         self.dm_failures = await self.send_roles()
         await self.channel.send(self.say("announce_assigned"))
         await self.refresh_panel()
@@ -234,7 +346,7 @@ class GameCog(commands.Cog):
         """Démarre la partie League of Legends."""
         await interaction.response.defer(ephemeral=True)
         self.started_at = dt.datetime.now(dt.timezone.utc)
-        self.game.start_match(time.monotonic())
+        self.game.start_match(time.time())
         await self.channel.send(self.say("announce_started"))
         self.timer_loop.start()
         await self.refresh_panel()
@@ -245,18 +357,21 @@ class GameCog(commands.Cog):
         if not self.game:
             return
         try:
-            events = self.game.due_events(time.monotonic())
+            events = self.game.due_events(time.time())
+            if self.catching_up:
+                # Après une coupure, seul le dernier événement de chaque sorte compte encore.
+                events = list({(type(event), event.recipient_id): event for event in events}.values())
+                self.catching_up = False
+            if events:
+                self.game.pending.extend(events)
+                await self.save()
         except Exception:
             LOGGER.exception("Timer event generation failed")
             return
-        for event in events:
-            try:
-                delivered = await self.send_dm(event.recipient_id, embed=to_embed(event_spec(event, self.texts)))
-                if not delivered:
-                    LOGGER.warning("Could not deliver timed event to %s", event.recipient_id)
-                    await self.channel.send(self.say("dm_failed", player=f"<@{event.recipient_id}>"))
-            except Exception:
-                LOGGER.exception("Timer event delivery failed")
+        try:
+            await self.flush_pending()
+        except Exception:
+            LOGGER.exception("Timer event delivery failed")
 
     async def finish_match(self, interaction):
         """Ouvre le débat après la partie LoL."""
@@ -266,16 +381,15 @@ class GameCog(commands.Cog):
         await self.channel.send(self.say("announce_debate"))
         await self.refresh_panel()
 
-    async def publish_results(self, interaction):
+    async def publish_results(self, interaction, force=False):
         """Calcule, sauvegarde et publie le récapitulatif."""
+        await interaction.response.defer(ephemeral=True)
         try:
-            self.game.show_results()
+            self.game.show_results(force=force)
         except GameError as error:
             await self.error(interaction, self.say("missing", error=error))
             return
-        await interaction.response.defer(ephemeral=True)
         results = self.game.compute_results()
-        await self.refresh_panel()
         saved = True
         game_id = None
         try:
@@ -283,6 +397,7 @@ class GameCog(commands.Cog):
         except Exception:
             saved = False
             LOGGER.exception("Could not save game statistics")
+        await self.refresh_panel()
         await self.channel.send(embed=to_embed(recap_spec(self.game, results, self.config, self.texts)))
         await self.channel.send(embed=to_embed(votes_spec(self.game, self.config, self.texts)))
         if saved:
@@ -331,15 +446,15 @@ class PanelView(discord.ui.View):
         super().__init__(timeout=None)
         self.cog = cog
         self.buttons = {}
-        definitions = [("join", "join", discord.ButtonStyle.success, 0), ("leave", "leave", discord.ButtonStyle.secondary, 0), ("draw", "draw", discord.ButtonStyle.primary, 0), ("cancel", "cancel", discord.ButtonStyle.danger, 0), ("launch", "launch", discord.ButtonStyle.primary, 0), ("resend", "resend", discord.ButtonStyle.secondary, 0), ("my_role", "my_role", discord.ButtonStyle.secondary, 1), ("finish", "finish", discord.ButtonStyle.primary, 0), ("win", "win", discord.ButtonStyle.success, 0), ("loss", "loss", discord.ButtonStyle.danger, 0), ("objective", "objective", discord.ButtonStyle.success, 1), ("start_vote", "start_vote", discord.ButtonStyle.primary, 1), ("vote", "vote", discord.ButtonStyle.success, 0), ("nudge", "nudge", discord.ButtonStyle.secondary, 1), ("results", "results", discord.ButtonStyle.primary, 1)]
+        definitions = [("join", "join", discord.ButtonStyle.success, 0), ("leave", "leave", discord.ButtonStyle.secondary, 0), ("draw", "draw", discord.ButtonStyle.primary, 0), ("cancel", "cancel", discord.ButtonStyle.danger, 0), ("launch", "launch", discord.ButtonStyle.primary, 0), ("resend", "resend", discord.ButtonStyle.secondary, 0), ("my_role", "my_role", discord.ButtonStyle.secondary, 1), ("finish", "finish", discord.ButtonStyle.primary, 0), ("win", "win", discord.ButtonStyle.success, 0), ("loss", "loss", discord.ButtonStyle.danger, 0), ("objective", "objective", discord.ButtonStyle.success, 1), ("start_vote", "start_vote", discord.ButtonStyle.primary, 1), ("vote", "vote", discord.ButtonStyle.success, 0), ("nudge", "nudge", discord.ButtonStyle.secondary, 1), ("results", "results", discord.ButtonStyle.primary, 1), ("claim_host", "claim_host", discord.ButtonStyle.secondary, 1)]
         for key, text_key, style, row in definitions:
-            button = discord.ui.Button(label=cog.say(text_key), style=style, row=row)
+            button = discord.ui.Button(label=cog.say(text_key), style=style, row=row, custom_id=f"among:panel:{key}")
             button.callback = self.callbacks()[key]
             self.buttons[key] = button
 
     def callbacks(self):
         """Retourne les callbacks des boutons du panneau."""
-        return {"join": self.join, "leave": self.leave, "draw": self.draw, "cancel": self.cancel, "launch": self.launch, "resend": self.resend, "my_role": self.my_role, "finish": self.finish, "win": lambda i: self.set_result(i, True), "loss": lambda i: self.set_result(i, False), "objective": self.objective, "start_vote": self.start_vote, "vote": self.vote, "nudge": self.nudge, "results": self.results}
+        return {"join": self.join, "leave": self.leave, "draw": self.draw, "cancel": self.cancel, "launch": self.launch, "resend": self.resend, "my_role": self.my_role, "finish": self.finish, "win": lambda i: self.set_result(i, True), "loss": lambda i: self.set_result(i, False), "objective": self.objective, "start_vote": self.start_vote, "vote": self.vote, "nudge": self.nudge, "results": self.results, "claim_host": self.claim_host}
 
     def configure(self, phase, is_full, has_dm_failures):
         """Affiche uniquement les boutons associés à la phase."""
@@ -347,6 +462,8 @@ class PanelView(discord.ui.View):
         keys = {Phase.LOBBY: ["join", "leave", "draw", "cancel"], Phase.ROLES_ASSIGNED: ["launch", "resend", "my_role", "cancel"], Phase.IN_GAME: ["finish", "my_role", "cancel"], Phase.DEBATE: ["win", "loss", "objective", "start_vote", "my_role", "cancel"], Phase.VOTE: ["vote", "objective", "win", "loss", "nudge", "results", "cancel"], Phase.RESULTS: [], Phase.CANCELLED: []}[phase]
         if phase is Phase.ROLES_ASSIGNED and not has_dm_failures:
             keys.remove("resend")
+        if keys:
+            keys.append("claim_host")
         for key in keys:
             button = self.buttons[key]
             button.disabled = key == "draw" and not is_full
@@ -357,6 +474,8 @@ class PanelView(discord.ui.View):
         if host and not self.cog.host_check(interaction):
             await self.cog.error(interaction, self.cog.say("host_only"))
             return False
+        if host:
+            self.cog.game.host_is_active()
         if player and not self.cog.player_check(interaction):
             await self.cog.error(interaction, self.cog.say("player_only"))
             return False
@@ -459,16 +578,51 @@ class PanelView(discord.ui.View):
         await interaction.response.send_message(embed=discord.Embed(title=self.cog.say("vote_title")), view=VoteView(self.cog, interaction.user.id), ephemeral=True)
 
     async def nudge(self, interaction):
-        """Rappelle qui n'a pas encore terminé."""
-        if await self.guard(interaction, host=True):
-            missing = set(self.cog.game.missing_voters() + self.cog.game.missing_declarations())
-            names = ", ".join(f"<@{uid}>" for uid in missing) or self.cog.say("none")
-            await interaction.response.send_message(self.cog.say("late_players", players=names), ephemeral=True)
+        """Relance dans le salon ceux qui n'ont pas terminé. Ouvert à tous les joueurs."""
+        if not await self.guard(interaction, player=True):
+            return
+        late = late_players_text(self.cog.game, self.cog.texts)
+        if not late:
+            await self.cog.error(interaction, self.cog.say("late_players", players=self.cog.say("none")))
+            return
+        if time.time() - self.cog.last_nudge < NUDGE_COOLDOWN_SECONDS:
+            await self.cog.error(interaction, self.cog.say("nudge_cooldown"))
+            return
+        self.cog.last_nudge = time.time()
+        await interaction.response.defer(ephemeral=True)
+        await self.cog.channel.send(self.cog.say("late_players", players=late))
+        await interaction.followup.send(self.cog.say("nudge_done"), ephemeral=True)
+
+    async def claim_host(self, interaction):
+        """Remplace un hôte absent, avec l'accord de deux joueurs."""
+        if not await self.guard(interaction, player=True):
+            return
+        game = self.cog.game
+        await interaction.response.defer(ephemeral=True)
+        try:
+            host = next((p.name for p in game.players if p.user_id == game.host_id), "—")
+            changed = game.claim_host(interaction.user.id)
+        except GameError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+        await self.cog.refresh_panel()
+        if changed:
+            await self.cog.channel.send(self.cog.say("announce_new_host", player=f"<@{game.host_id}>"))
+        else:
+            await self.cog.channel.send(self.cog.say("announce_claim", player=f"<@{interaction.user.id}>", host=host))
 
     async def results(self, interaction):
-        """Publie le résultat final."""
-        if await self.guard(interaction, host=True):
-            await self.cog.publish_results(interaction)
+        """Publie le résultat final, après confirmation s'il manque des joueurs."""
+        if not await self.guard(interaction, host=True):
+            return
+        if not self.cog.game.match_result_known():
+            await self.cog.error(interaction, self.cog.say("result_missing"))
+            return
+        late = late_players_text(self.cog.game, self.cog.texts)
+        if late:
+            await interaction.response.send_message(self.cog.say("force_prompt", players=late), view=ForceResultsView(self.cog, self.cog.game), ephemeral=True)
+            return
+        await self.cog.publish_results(interaction)
 
 
 class BaseView(discord.ui.View):
@@ -477,6 +631,22 @@ class BaseView(discord.ui.View):
     def __init__(self, cog, timeout=None):
         super().__init__(timeout=timeout)
         self.cog = cog
+
+
+class ForceResultsView(BaseView):
+    """Confirmation de l'hôte pour clore le vote malgré des absents."""
+
+    def __init__(self, cog, game):
+        super().__init__(cog, timeout=300)
+        self.game = game
+        self.force_button.label = cog.say("force_results")
+
+    @discord.ui.button(label="force_results", style=discord.ButtonStyle.danger)
+    async def force_button(self, interaction, button):
+        if self.cog.game is not self.game or not self.cog.host_check(interaction):
+            await self.cog.error(interaction, self.cog.say("host_only"))
+            return
+        await self.cog.publish_results(interaction, force=True)
 
 
 class VoteView(BaseView):
@@ -554,12 +724,12 @@ class DetectiveView(BaseView):
         super().__init__(cog)
         self.accuse_button.label = cog.say("accuse")
 
-    @discord.ui.button(label="accuse")
+    @discord.ui.button(label="accuse", custom_id="among:accuse")
     async def accuse_button(self, interaction, button):
         if not self.cog.player_check(interaction):
             await self.cog.error(interaction, self.cog.say("player_only"))
             return
-        if not self.cog.game.can_accuse(interaction.user.id, time.monotonic()):
+        if not self.cog.game.can_accuse(interaction.user.id, time.time()):
             await self.cog.error(interaction, self.cog.say("accuse_wrong"))
             return
         options = [discord.SelectOption(label=p.name, value=str(p.user_id)) for p in self.cog.game.players if p.user_id != interaction.user.id]
@@ -573,7 +743,7 @@ class RoleView(BaseView):
         super().__init__(cog)
         self.steal_button.label = cog.say("steal")
 
-    @discord.ui.button(label="steal")
+    @discord.ui.button(label="steal", custom_id="among:steal")
     async def steal_button(self, interaction, button):
         if not self.cog.player_check(interaction):
             await self.cog.error(interaction, self.cog.say("player_only"))
@@ -601,32 +771,38 @@ class AccuseView(BaseView):
         if self.selected is None:
             await self.cog.error(interaction, self.cog.say("choose_suspect")); return
         try:
-            result = self.cog.game.accuse(self.detective_id, self.selected, time.monotonic())
+            result = self.cog.game.accuse(self.detective_id, self.selected, time.time())
+            # Plusieurs MP suivent : on acquitte tout de suite, Discord n'attend que 3 secondes.
+            await interaction.response.defer(ephemeral=True)
+            await self.cog.save()
             if result.correct:
                 role = role_dm_spec(self.cog.game, self.detective_id, self.cog.config, self.cog.texts)
                 await self.cog.send_dm(self.detective_id, content=result.text, embed=to_embed(role), view=self.cog.role_view_for(self.cog.game.player(self.detective_id).role_id))
-                await self.cog.send_dm(self.detective_id, content="\n".join(result.curses), view=CurseView(self.cog, self.detective_id, result.curses))
-            else:
-                await interaction.response.send_message(result.text, ephemeral=True)
-            if result.correct:
-                await interaction.response.send_message(result.text, ephemeral=True)
+                prompt = self.cog.curse_prompt(result.curses)
+                if not await self.cog.send_dm(self.detective_id, content=prompt, view=CurseView(self.cog, self.detective_id, result.curses)):
+                    await interaction.followup.send(prompt, view=CurseView(self.cog, self.detective_id, result.curses), ephemeral=True)
+                await self.cog.deliver(ThiefUnmasked(self.cog.game.thief_id, self.cog.say("thief_unmasked")))
+            await interaction.followup.send(result.text, ephemeral=True)
             await self.cog.refresh_panel()
         except GameError as error:
             await self.cog.error(interaction, str(error))
 
 
 class CurseView(BaseView):
+    """Choix de la malédiction : reste valable jusqu'à la fin de la partie LoL."""
+
     def __init__(self, cog, detective_id, curses):
-        super().__init__(cog, timeout=300)
+        super().__init__(cog)
         self.detective_id = detective_id
-        for curse in curses:
-            button = discord.ui.Button(label=curse[:80], style=discord.ButtonStyle.secondary)
+        for index, curse in enumerate(curses):
+            button = discord.ui.Button(label=curse[:80], style=discord.ButtonStyle.secondary, custom_id=f"among:curse:{index}")
             async def cast(interaction, value=curse):
                 try:
-                    event = self.cog.game.choose_curse(self.detective_id, value, time.monotonic())
+                    event = self.cog.game.choose_curse(self.detective_id, value, time.time())
                     for child in self.children: child.disabled = True
                     await interaction.response.edit_message(view=self)
-                    await self.cog.send_dm(event.recipient_id, embed=to_embed(event_spec(event, self.cog.texts)))
+                    await self.cog.save()
+                    await self.cog.deliver(event)
                     role = role_dm_spec(self.cog.game, event.recipient_id, self.cog.config, self.cog.texts)
                     await self.cog.send_dm(event.recipient_id, embed=to_embed(role))
                     await self.cog.refresh_panel()
@@ -644,12 +820,18 @@ class OrderView(BaseView):
         self.order_button.label = cog.say("order")
         self.ideas_button.label = cog.say("ideas")
 
-    @discord.ui.button(label="order")
+    @discord.ui.button(label="order", custom_id="among:order")
     async def order_button(self, interaction, button):
+        if not self.cog.player_check(interaction):
+            await self.cog.error(interaction, self.cog.say("player_only"))
+            return
         await interaction.response.send_modal(OrderModal(self.cog))
 
-    @discord.ui.button(label="ideas")
+    @discord.ui.button(label="ideas", custom_id="among:ideas")
     async def ideas_button(self, interaction, button):
+        if not self.cog.player_check(interaction):
+            await self.cog.error(interaction, self.cog.say("player_only"))
+            return
         try:
             suggestions = self.cog.game.suggest_puppet_orders(interaction.user.id)
             await interaction.response.send_message(self.cog.say("ideas_title"), view=IdeasView(self.cog, suggestions), ephemeral=True)
@@ -708,11 +890,12 @@ async def deliver_puppet_order(cog, interaction, text):
     """Envoie un ordre et accuse réception avant le MP."""
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
-        event = cog.game.puppet_order(interaction.user.id, text, time.monotonic())
+        event = cog.game.puppet_order(interaction.user.id, text, time.time())
     except GameError as error:
         await interaction.followup.send(str(error), ephemeral=True)
         return
-    delivered = await cog.send_dm(event.recipient_id, embed=to_embed(event_spec(event, cog.texts)))
+    await cog.save()
+    delivered = await cog.deliver(event)
     await interaction.followup.send(cog.say("sent" if delivered else "puppet_dm_failed"), ephemeral=True)
 
 
@@ -754,12 +937,14 @@ class StealView(BaseView):
             return
         await interaction.response.defer(ephemeral=True)
         try:
-            event = self.cog.game.steal_role(interaction.user.id, int(self.selected), time.monotonic())
+            event = self.cog.game.steal_role(interaction.user.id, int(self.selected), time.time())
+            await self.cog.save()
             player_id = interaction.user.id
             new_role = self.cog.game.player(player_id).role_id
             role = role_dm_spec(self.cog.game, player_id, self.cog.config, self.cog.texts)
             await self.cog.send_dm(player_id, embed=to_embed(role), view=self.cog.role_view_for(new_role))
-            await self.cog.send_dm(event.recipient_id, content=event.text, embed=to_embed(role_dm_spec(self.cog.game, event.recipient_id, self.cog.config, self.cog.texts)), view=DetectiveView(self.cog))
+            await self.cog.deliver(event)
+            await self.cog.send_dm(event.recipient_id, embed=to_embed(role_dm_spec(self.cog.game, event.recipient_id, self.cog.config, self.cog.texts)), view=DetectiveView(self.cog))
             await self.cog.refresh_panel()
             await interaction.followup.send(self.cog.say("sent"), ephemeral=True)
         except GameError as error:

@@ -61,6 +61,9 @@ class Game:
         self._objectives: dict[int, bool] = {}
         self._won: bool | None = None
         self._timeline: list[tuple[float, str, dict]] = []
+        self._host_claims: list[int] = []
+        # Événements déjà survenus mais pas encore reçus par leur destinataire.
+        self.pending: list = []
 
     def timeline(self) -> list[tuple[float, str, dict]]:
         """Événements secrets horodatés depuis le début de la partie."""
@@ -88,6 +91,27 @@ class Game:
             self.host_id = self.players[0].user_id
         if not self.players:
             self.phase = Phase.CANCELLED
+
+    def claim_host(self, user_id: int) -> bool:
+        """Demande à remplacer un hôte absent. Au deuxième joueur d'accord, le premier devient hôte."""
+        if self.phase in (Phase.RESULTS, Phase.CANCELLED):
+            raise GameError("La partie est terminée.")
+        self.player(user_id)
+        if user_id == self.host_id:
+            raise GameError("Tu es déjà l'hôte.")
+        present = [uid for uid in self._host_claims if any(p.user_id == uid for p in self.players)]
+        if user_id in present:
+            raise GameError("Ta demande est déjà prise en compte : il faut qu'un autre joueur clique aussi.")
+        if not present:
+            self._host_claims = [user_id]
+            return False
+        self.host_id = present[0]
+        self._host_claims = []
+        return True
+
+    def host_is_active(self) -> None:
+        """L'hôte vient d'agir : les demandes de remplacement tombent."""
+        self._host_claims = []
 
     def assign_roles(self, rng: random.Random) -> None:
         if self.phase is not Phase.LOBBY:
@@ -226,10 +250,14 @@ class Game:
     def all_voted(self) -> bool:
         return not self.missing_voters()
 
-    def show_results(self) -> None:
+    def match_result_known(self) -> bool:
+        return self._won is not None
+
+    def show_results(self, force: bool = False) -> None:
+        """Clôt le vote. Avec force, les votes et déclarations manquants ne bloquent plus."""
         if self.phase is not Phase.VOTE:
             raise GameError("Les résultats ne peuvent être montrés qu'après le vote.")
-        if not self.all_voted() or self.missing_declarations() or self._won is None:
+        if self._won is None or (not force and (not self.all_voted() or self.missing_declarations())):
             raise GameError("Il manque des votes, des déclarations ou le résultat de la partie.")
         self.phase = Phase.RESULTS
 
@@ -246,11 +274,14 @@ class Game:
             mine = self._votes.get(p.user_id, {})
             guessed_right = [mine[o.user_id] for o in self.players if o.user_id != p.user_id and mine.get(o.user_id) in (o.initial_role_id, o.role_id)]
             correct = len(guessed_right)
-            done = self._auto_done(p) if p.role_id in cfg.auto_objectives else self._objectives[p.user_id]
+            done = self._auto_done(p) if p.role_id in cfg.auto_objectives else self._objectives.get(p.user_id, False)
             lines = []
             def add(key, points):
                 lines.append(ScoreLine(key, cfg.messages[key], points))
-            if p.role_id == "maudit":
+            if p.role_id not in cfg.auto_objectives and p.user_id not in self._objectives:
+                # Résultats forcés sans sa déclaration : ni points d'objectif, ni pénalité.
+                add("objective_undeclared", 0)
+            elif p.role_id == "maudit":
                 # Sans malédiction choisie, rien à rompre : le Maudit ne marque pas de points d'objectif.
                 broken = self._curse_chosen and not done
                 add("curse_broken" if broken else "curse_kept", self.config.timers.voleur.curse_broken_points if broken else 0)
@@ -449,6 +480,15 @@ class Game:
             self._wrong_accusation = True
             text = cfg.messages["accuse_wrong"]
         return Accusation(user_id, text, correct, curses)
+
+    @property
+    def thief_id(self): return self._thief_id
+
+    def pending_curses(self, user_id: int) -> tuple[str, ...]:
+        """Malédictions que ce joueur doit encore départager."""
+        if self.phase is Phase.IN_GAME and user_id == self._detective_id and not self._curse_chosen:
+            return self._curse_offer
+        return ()
 
     def choose_curse(self, user_id: int, curse: str, now: float) -> CurseCast:
         if self.phase is not Phase.IN_GAME: raise GameError("La malédiction se choisit seulement pendant la partie.")
