@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from game.storage import Storage
 
 SESSION_SECONDS = 60 * 24 * 3600
+RESET_SECONDS = 24 * 3600
 MAX_FAILURES, FAILURE_WINDOW = 10, 300
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -42,6 +43,13 @@ def clean_name(raw: str) -> str:
     return name
 
 
+async def _new_password(password: str) -> tuple[bytes, bytes]:
+    if not 8 <= len(password) <= 200:
+        raise AccountError("Le mot de passe doit faire au moins 8 caractères.")
+    salt = secrets.token_bytes(16)
+    return salt, await asyncio.to_thread(_hash_password, password, salt)
+
+
 class Accounts:
     def __init__(self, storage: Storage):
         # Connexion partagée avec les scores : chaque écriture prend le même verrou.
@@ -54,6 +62,7 @@ class Accounts:
             await self._db.execute("CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, expires_at REAL NOT NULL)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS admins(account_id INTEGER PRIMARY KEY)")
+            await self._db.execute("CREATE TABLE IF NOT EXISTS resets(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL UNIQUE, expires_at REAL NOT NULL)")
             code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
             await self._db.execute("INSERT OR IGNORE INTO site_settings VALUES('invite_code',?)", (code,))
             await self._db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
@@ -64,13 +73,58 @@ class Accounts:
 
     async def make_admin(self, name: str) -> str:
         """Donne les droits d'admin. Appelé seulement depuis ce PC (python -m web --admin), jamais par le site."""
-        row = await (await self._db.execute("SELECT id,name FROM accounts WHERE lookup=?", (clean_name(name).casefold(),))).fetchone()
-        if row is None:
-            raise AccountError(f"Aucun compte ne s'appelle « {name} ». Crée-le d'abord sur le site.")
+        row = await self._find(name)
         async with self._lock:
             await self._db.execute("INSERT OR IGNORE INTO admins VALUES(?)", (row["id"],))
             await self._db.commit()
         return row["name"]
+
+    async def _find(self, name: str):
+        row = await (await self._db.execute("SELECT id,name,lookup,id IN (SELECT account_id FROM admins) admin FROM accounts WHERE lookup=?", (clean_name(name).casefold(),))).fetchone()
+        if row is None:
+            raise AccountError(f"Aucun compte ne s'appelle « {name} ».")
+        return row
+
+    # ── Mot de passe oublié ──────────────────────────────────────────────
+    async def players(self) -> list[str]:
+        """Comptes que l'admin peut dépanner depuis le site. Ceux des admins se dépannent seulement depuis ce PC."""
+        return [row["name"] for row in await (await self._db.execute("SELECT name FROM accounts WHERE id NOT IN (SELECT account_id FROM admins) ORDER BY lookup")).fetchall()]
+
+    async def create_reset(self, name: str) -> str:
+        """Secret du lien de secours. Un nouveau lien annule le précédent."""
+        row = await self._find(name)
+        if row["admin"]:
+            raise AccountError("Le mot de passe d'un admin se change seulement depuis le PC du site.")
+        token = secrets.token_urlsafe(32)
+        async with self._lock:
+            await self._db.execute("INSERT OR REPLACE INTO resets VALUES(?,?,?)", (_token_hash(token), row["id"], time.time() + RESET_SECONDS))
+            await self._db.commit()
+        return token
+
+    async def use_reset(self, token: str, password: str) -> Account:
+        salt, digest = await _new_password(password)
+        async with self._lock:
+            row = await (await self._db.execute("SELECT a.id,a.name,a.lookup FROM resets r JOIN accounts a ON a.id=r.account_id WHERE r.token_hash=? AND r.expires_at>? AND a.id NOT IN (SELECT account_id FROM admins)", (_token_hash(token), time.time()))).fetchone()
+            if row is None:
+                raise AccountError("Ce lien a déjà servi ou n'est plus valable. Demande-en un autre à l'admin.")
+            await self._change_password(row, salt, digest)
+        return Account(row["id"], row["name"])
+
+    async def set_password(self, name: str, password: str) -> str:
+        """Appelé seulement depuis ce PC (python -m web --mot-de-passe), jamais par le site."""
+        row = await self._find(name)
+        salt, digest = await _new_password(password)
+        async with self._lock:
+            await self._change_password(row, salt, digest)
+        return row["name"]
+
+    async def _change_password(self, row, salt: bytes, digest: bytes) -> None:
+        """Verrou déjà pris. Déconnecte partout : l'ancien mot de passe a pu être volé."""
+        await self._db.execute("UPDATE accounts SET salt=?,password=? WHERE id=?", (salt, digest, row["id"]))
+        await self._db.execute("DELETE FROM sessions WHERE account_id=?", (row["id"],))
+        await self._db.execute("DELETE FROM resets WHERE account_id=?", (row["id"],))
+        await self._db.commit()
+        self._failures.pop("login:" + row["lookup"], None)
 
     # ── Limite d'essais ──────────────────────────────────────────────────
     def _check_attempts(self, key: str) -> None:
@@ -90,10 +144,7 @@ class Accounts:
         if not hmac.compare_digest(invite.strip().upper().encode(), (await self.invite_code()).encode()):
             raise self._fail("signup", "Ce code d'invitation n'est pas le bon.")
         name = clean_name(name)
-        if not 8 <= len(password) <= 200:
-            raise AccountError("Le mot de passe doit faire au moins 8 caractères.")
-        salt = secrets.token_bytes(16)
-        digest = await asyncio.to_thread(_hash_password, password, salt)
+        salt, digest = await _new_password(password)
         async with self._lock:
             cur = await self._db.execute("INSERT OR IGNORE INTO accounts(name,lookup,salt,password) VALUES(?,?,?,?)", (name, name.casefold(), salt, digest))
             await self._db.commit()

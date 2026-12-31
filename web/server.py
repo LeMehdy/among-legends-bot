@@ -223,7 +223,23 @@ class Site:
 
     async def me(self, request):
         account = await self.account(request)
-        return web.json_response({"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code()})
+        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code()}
+        if account.admin:
+            data["players"] = await self.accounts.players()
+        return web.json_response(data)
+
+    async def create_reset(self, request):
+        if not (await self.account(request)).admin:
+            raise ActionError("Seul l'admin peut créer un lien de secours.")
+        data = await body(request, "name")
+        return web.json_response({"token": await self.accounts.create_reset(data["name"])})
+
+    async def use_reset(self, request):
+        data = await body(request, "token", "password")
+        account = await self.accounts.use_reset(data["token"], data["password"])
+        for client in [c for c in self.clients if c.account.id == account.id]:
+            await client.ws.close(code=WSCloseCode.POLICY_VIOLATION)
+        return await self._enter(request, account)
 
     async def post_room(self, request):
         account = await self.account(request)
@@ -274,6 +290,7 @@ class Site:
         app.add_routes([
             web.get("/", _page), web.get("/ws", self.websocket), web.get("/api/me", self.me), web.get("/api/scores", self.scores),
             web.post("/api/signup", self.signup), web.post("/api/login", self.login), web.post("/api/logout", self.logout),
+            web.post("/api/resets", self.create_reset), web.post("/api/reset", self.use_reset),
             web.post("/api/rooms", self.post_room), web.post("/api/rooms/{code}/act", self.post_action), web.static("/static", STATIC)])
 
         async def shutdown(_):

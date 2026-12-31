@@ -243,3 +243,22 @@ async def test_every_role_can_be_tested(world):
             assert len({p.role_id for p in game.players}) == 5
             for p in game.players:
                 assert (p.target_id is not None) == (p.role_id == "romeo") and p.target_id != p.user_id
+
+
+async def test_only_the_admin_can_rescue_a_player(world):
+    site, player, *_ = world
+    chef, nox = await player("Chef"), await player("Nox")
+    await site.accounts.make_admin("Chef")
+    assert "players" not in await (await nox.client.get("/api/me")).json()
+    assert (await (await chef.client.get("/api/me")).json())["players"] == ["Nox"]
+    assert (await nox.post("/api/resets", name="Nox"))[0] == 400
+    assert (await (await player()).post("/api/resets", name="Nox"))[0] == 401
+    token = (await chef.post("/api/resets", name="Nox"))[1]["token"]
+    live = await nox.ws()
+    await last(live)
+    phone = await player()
+    assert (await phone.post("/api/reset", token=token, password="nouveau-mot"))[0] == 200
+    assert (await (await phone.client.get("/api/me")).json())["name"] == "Nox"
+    assert (await live.receive(timeout=2)).type.name in ("CLOSE", "CLOSED")
+    assert (await nox.client.get("/api/me")).status == 401
+    assert (await phone.post("/api/reset", token=token, password="encore-un-mot"))[0] == 400

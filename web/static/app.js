@@ -86,7 +86,38 @@ function drawLogin(signup = false) {
       el("label", {}, signup ? "Mot de passe (8 caractères minimum)" : "Mot de passe", el("input", { name: "password", type: "password", required: true, minlength: signup ? 8 : null, maxlength: 200, autocomplete: signup ? "new-password" : "current-password" })),
       signup && el("label", {}, "Code d'invitation", el("input", { name: "invite", required: true, autocomplete: "off" })),
       el("button", { class: "primary" }, signup ? "Créer mon compte" : "Se connecter")),
-    el("button", { onclick: () => { fail(); drawLogin(!signup); } }, signup ? "J'ai déjà un compte" : "Créer un compte"))));
+    el("button", { onclick: () => { fail(); drawLogin(!signup); } }, signup ? "J'ai déjà un compte" : "Créer un compte"),
+    !signup && el("details", {}, el("summary", {}, "Mot de passe oublié ?"), el("p", {}, "Demande à l'admin du site de t'envoyer un lien de secours. Tu pourras choisir un nouveau mot de passe.")))));
+}
+
+// Le secret est après le # : il n'est jamais envoyé avec l'adresse de la page.
+function drawReset(token) {
+  const send = run(async event => {
+    await api("/api/reset", { token, password: new FormData(event.target).get("password") });
+    history.replaceState(null, "", "#/");
+    await start();
+  });
+  $("top").hidden = true;
+  clear(el("div", { class: "hero login" }, logo(), el("div", { class: "panel" }, el("h1", {}, "Nouveau mot de passe"),
+    el("form", { onsubmit: send }, el("label", {}, "Choisis-le (8 caractères minimum)", el("input", { name: "password", type: "password", required: true, minlength: 8, maxlength: 200, autocomplete: "new-password" })),
+      el("button", { class: "primary" }, "Enregistrer et me connecter")))));
+}
+
+function drawRescue() {
+  const link = el("input", { readonly: true, "aria-label": "Lien de secours", onfocus: event => event.target.select() }), note = el("p", { role: "status" });
+  const result = el("div", { class: "stack", hidden: true }, link, el("div", { class: "row" }, el("button", { onclick: run(async () => {
+    try { await navigator.clipboard.writeText(link.value); note.textContent = "Lien copié."; } catch { link.focus(); note.textContent = "Copie le lien sélectionné."; }
+  }) }, "Copier le lien")), note);
+  const send = run(async event => {
+    const name = new FormData(event.target).get("name");
+    link.value = `${location.origin}/#/mot-de-passe/${(await api("/api/resets", { name })).token}`;
+    result.hidden = false;
+    note.textContent = /^(localhost|127\.)/.test(location.hostname) ? "Ce lien ne marche que sur ce PC. Pour un ami, ouvre le site par son adresse publique et recommence."
+      : `Envoie ce lien à ${name}, et à personne d'autre. Il marche une seule fois, pendant 24 heures.`;
+  });
+  return [el("h2", {}, "Mot de passe oublié"), el("div", { class: "panel rescue" }, el("form", { onsubmit: send },
+    el("label", {}, "Qui a oublié son mot de passe ?", el("select", { name: "name", required: true }, el("option", { value: "" }, "Choisis…"), me.players.map(name => el("option", { value: name }, name)))),
+    el("div", { class: "row" }, el("button", {}, "Créer un lien de secours"))), result)];
 }
 
 // ── Accueil ──────────────────────────────────────────────────────────────
@@ -95,7 +126,7 @@ function drawHome() {
     clear(el("section", { class: "hero" }, el("h1", {}, logo()), el("div", { id: "play", class: "row" })),
       el("section", { class: "stack" }, el("h2", { id: "rooms-title" }, "Salons"), el("div", { id: "rooms" })),
       el("section", { class: "stack" }, el("h2", {}, "Choisis ton jeu"), el("div", { id: "games" })), el("section", { id: "tests", class: "stack" }),
-      el("section", { id: "best", class: "stack" }), el("section", { class: "stack" }, el("h2", {}, "Inviter un ami"), el("p", {}, "Pour créer son compte, il lui faut ce code : ", el("code", {}, me.invite))));
+      el("section", { class: "stack" }, me.players?.length > 0 && drawRescue()), el("section", { id: "best", class: "stack" }), el("section", { class: "stack" }, el("h2", {}, "Inviter un ami"), el("p", {}, "Pour créer son compte, il lui faut ce code : ", el("code", {}, me.invite))));
     drawn = {};
     drawBest().catch(() => {}); // le podium est un plus : l'accueil marche sans lui
   }
@@ -260,6 +291,8 @@ function route() {
   fail();
   state = null; drawn = {};
   $("top").hidden = !me;
+  const reset = location.hash.match(/^#\/mot-de-passe\/([\w-]+)$/);
+  if (reset) return drawReset(reset[1]);
   const room = me && location.hash.match(/^#\/salon\/(\w+)(?:\/(-?\d+))?$/);
   $("sound").hidden = !room;
   clear();
