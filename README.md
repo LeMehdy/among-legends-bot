@@ -16,7 +16,7 @@ cp .env.example .env   # puis remplis DISCORD_TOKEN et GUILD_ID
 .venv/Scripts/python main.py
 ```
 
-## Site de jeux
+## CaTmong Legends, le site de jeux
 
 Le site se joue sans Discord et sans le bot : comptes, salons, rôles secrets, ordres lus par une voix avec une notification, votes et scores.
 
