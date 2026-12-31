@@ -50,3 +50,9 @@ class CurseCast:
     recipient_id: int
     text: str
     curse: str
+
+
+@dataclass(frozen=True)
+class ThiefUnmasked:
+    recipient_id: int
+    text: str

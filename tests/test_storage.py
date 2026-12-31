@@ -59,12 +59,12 @@ async def count(db, table):
 async def test_migrations_and_file_reopen(file_storage):
     db, path = file_storage
     version = await (await db._db.execute("PRAGMA user_version")).fetchone()
-    assert version[0] == 2
+    assert version[0] == 3
     await play(db)
     await db.close()
     reopened = await Storage.open(str(path))
     assert len(await reopened.history()) == 1
-    assert (await (await reopened._db.execute("PRAGMA user_version")).fetchone())[0] == 2
+    assert (await (await reopened._db.execute("PRAGMA user_version")).fetchone())[0] == 3
     await reopened.close()
 
 
@@ -159,7 +159,7 @@ async def test_impostor_found_count(storage):
     assert await storage.impostor_found_count(5) == 0
 
 
-async def test_v1_database_migrates_to_v2(tmp_path):
+async def test_v1_database_migrates_to_latest(tmp_path):
     import aiosqlite
     from game.storage import MIGRATIONS
     path = tmp_path / "v1.sqlite"
@@ -169,7 +169,7 @@ async def test_v1_database_migrates_to_v2(tmp_path):
     await db.commit()
     await db.close()
     storage = await Storage.open(str(path))
-    assert (await (await storage._db.execute("PRAGMA user_version")).fetchone())[0] == 2
+    assert (await (await storage._db.execute("PRAGMA user_version")).fetchone())[0] == 3
     columns = {row[1] for row in await (await storage._db.execute("PRAGMA table_info(games)")).fetchall()}
     assert {"puppeteer_id", "puppet_id"} <= columns
     assert await (await storage._db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='side_guesses'")).fetchone()

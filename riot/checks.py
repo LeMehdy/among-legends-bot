@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 ROMEO_WINDOW_MS = 60_000
-ORDER_GRACE_MS = 30_000  # délai d'envoi du MP et lecture de l'ordre
+ORDER_GRACE_MS = 30_000  # le temps de lire le MP
 
 
 @dataclass(frozen=True)
@@ -105,12 +105,12 @@ def _team_stats(role: str, me: dict, team: list[dict]) -> Verdict:
 
 
 def _double_face(game, data: MatchData, started_ms: int, result: str) -> Verdict:
-    """Compare le résultat au camp détenu quand le Nexus tombe."""
+    """Compare le résultat au dernier camp annoncé au joueur avant la chute du Nexus."""
     ended = (data.match["info"]["gameEndTimestamp"] - started_ms) / 1000
-    camps = [d["allegiance"] for seconds, kind, d in game.timeline() if kind == "double_face" and seconds <= ended]
+    camps = [(d["received"], d["allegiance"]) for _, kind, d in game.timeline() if kind == "double_face" and d.get("received", ended + 1) <= ended]
     if not camps:
         return Verdict(None, "camp de fin de partie inconnu")
-    camp = camps[-1]
+    camp = max(camps)[1]
     label = "allié" if camp == "allie" else "imposteur"
     return Verdict(data.won == (camp == "allie"), f"camp {label} à la fin, {result}")
 
@@ -147,10 +147,13 @@ def _droide(game, player, me: dict, data: MatchData, started_ms: int, order_chec
     info = data.match["info"]
     offset = started_ms - info["gameStartTimestamp"]  # du chrono du bot vers celui de la partie
     unproven = 0
-    for seconds, kind, event in game.timeline():
+    for _, kind, event in game.timeline():
         if kind != "droide" or event["player"] != player.name:
             continue
-        at = int(seconds * 1000) + offset
+        if "received" not in event:
+            unproven += 1  # MP jamais arrivé : on ne peut rien reprocher au joueur
+            continue
+        at = int(event["received"] * 1000) + offset
         end = info["gameEndTimestamp"] - info["gameStartTimestamp"]
         if at >= end:
             continue  # ordre reçu après la fin de la partie

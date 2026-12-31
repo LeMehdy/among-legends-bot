@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from game.engine import Game, Phase, load_config
+from game.engine import DoubleFaceSwitch, DroidOrder, Game, Phase, load_config
 from riot.checks import MatchData, locate, match_overlaps, verify
 
 ROOT = Path(__file__).parents[2]
@@ -100,7 +100,7 @@ def test_romeo_without_timeline_or_juliette_tag_is_unknown():
 @pytest.mark.parametrize("won,expected", [(True, False), (False, True)])
 def test_double_face_uses_camp_at_nexus_fall_not_at_host_click(won, expected):
     game = make_game("double_face")
-    game._timeline = [(0, "double_face", {"allegiance": "allie"}), (1200, "double_face", {"allegiance": "imposteur"}), (1801, "double_face", {"allegiance": "allie"})]
+    game._timeline = [(t, "double_face", {"allegiance": camp, "received": t}) for t, camp in ((0, "allie"), (1200, "imposteur"), (1801, "allie"))]
     assert verdict(game, make_data(won=won)) is expected
 
 
@@ -108,14 +108,28 @@ def test_double_face_uses_camp_at_nexus_fall_not_at_host_click(won, expected):
     (TAKEDOWN, [(700, 6, 1)], True), (TAKEDOWN, [(500, 6, 1)], False), (TAKEDOWN, [(700, 6, 2)], False), ("Autre ordre", [], None)])
 def test_droide_orders(order, kills, expected):
     game = make_game("droide")
-    game._timeline = [(600, "droide", {"player": "J1", "order": order})]
+    game._timeline = [(600, "droide", {"player": "J1", "order": order, "received": 600})]
     assert verdict(game, make_data(kills=kills)) is expected
 
 
 def test_droide_order_at_the_very_end_does_not_fail():
     game = make_game("droide")
-    game._timeline = [(1750, "droide", {"player": "J1", "order": TAKEDOWN})]
+    game._timeline = [(1750, "droide", {"player": "J1", "order": TAKEDOWN, "received": 1750})]
     assert verdict(game, make_data()) is None
+
+
+def test_late_or_lost_dms_are_not_held_against_the_player():
+    game = make_game("droide")
+    game.started_at = 0
+    game._timeline = [(600, "droide", {"player": "J1", "order": TAKEDOWN})]
+    assert verdict(game, make_data()) is None
+    game.mark_received(DroidOrder(1, TAKEDOWN, TAKEDOWN), 900)
+    assert verdict(game, make_data(kills=[(1000, 6, 1)])) is True
+    game = make_game("double_face")
+    game.started_at = 0
+    game._timeline = [(0, "double_face", {"allegiance": "allie", "received": 0}), (1200, "double_face", {"allegiance": "imposteur"})]
+    game.mark_received(DoubleFaceSwitch(1, "", "imposteur"), 1900)  # reçu après la fin
+    assert verdict(game, make_data(won=True)) is True
 
 
 def test_match_selection():

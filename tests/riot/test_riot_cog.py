@@ -1,11 +1,12 @@
 import datetime as dt
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from core.settings import SettingsError, load_settings
 from game.cog import GameCog
-from game.engine import Phase
+from game.engine import Phase, dump_game, load_game
 from game.storage import Storage
 from riot.client import RiotKeyError, RiotNotFound
 from riot.cog import RiotCog
@@ -112,6 +113,34 @@ async def test_host_override_restores_declarations(world):
     assert "résultat différent" in world.riot.recap_embed(world.game).description
 
 
+async def test_forced_results_keep_proven_verdicts(world):
+    await world.riot.step(FINISH)
+    world.game.start_vote()
+    await world.cog.publish_results(interaction(), force=True)
+    lines = {r.user_id: r.lines[0].reason_key for r in world.game.compute_results().players}
+    assert lines[1] == "objective_success" and lines[4] == "objective_undeclared"
+
+
+async def test_restart_keeps_verdicts_and_host_correction(world):
+    await world.riot.step(FINISH)
+    world.game.set_match_result(False)
+    world.cog.game = load_game(world.cog.config, json.loads(json.dumps(dump_game(world.game))))
+    world.dms.clear(), world.sent.clear()
+    restarted = RiotCog(world.riot.bot, world.client)
+    await restarted.step(FINISH + dt.timedelta(minutes=1))
+    assert world.sent == [] and world.dms == {} and world.cog.game._won is False
+    assert restarted.check.verdicts == world.riot.check.verdicts
+
+
+async def test_restart_before_the_match_is_found_resumes_the_search(world):
+    world.client.available = False
+    await world.riot.step(FINISH)
+    world.client.available = True
+    restarted = RiotCog(world.riot.bot, world.client)
+    await restarted.step(FINISH + dt.timedelta(minutes=5))
+    assert restarted.check.finished_at == FINISH and restarted.check.won is True
+
+
 async def test_retries_then_gives_up_once(world):
     world.client.available = False
     await world.riot.step(FINISH)
@@ -146,7 +175,7 @@ async def test_reminder_lists_players_without_tag_once(world):
 
 
 async def test_store_keeps_one_owner_per_tag(world):
-    store = TagStore(world.storage._db)
+    store = TagStore(world.storage)
     with pytest.raises(TagTaken):
         await store.set(9, RiotId("JOUEUR1", "euw"))
     await store.set(1, RiotId("Nouveau", "EUW"))

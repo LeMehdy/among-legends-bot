@@ -37,6 +37,17 @@ class Check:
     declared: dict[int, bool] = field(default_factory=dict)
     overridden: bool = False
 
+    def dump(self) -> dict:
+        """Ce qui doit survivre à un redémarrage, compatible JSON."""
+        return {"reminded": self.reminded, "finished_at": self.finished_at.isoformat() if self.finished_at else None, "closed": self.closed,
+                "won": self.won, "verdicts": {uid: [v.done, v.detail] for uid, v in self.verdicts.items()}}
+
+    @classmethod
+    def load(cls, game, data: dict) -> Check:
+        finished_at = dt.datetime.fromisoformat(data["finished_at"]) if data["finished_at"] else None
+        verdicts = {int(uid): Verdict(*row) for uid, row in data["verdicts"].items()}
+        return cls(game, data["reminded"], finished_at, data["closed"], won=data["won"], verdicts=verdicts)
+
 
 class RiotCog(commands.Cog):
     tag = app_commands.Group(name="tag", description="Ton tag LoL, pour vérifier tes missions")
@@ -48,7 +59,7 @@ class RiotCog(commands.Cog):
         self.order_checks = config["order_checks"]
         key = getattr(bot.settings, "riot_api_key", None)
         self.client = client or (RiotClient(key, bot.settings.riot_region) if key else None)
-        self.store = TagStore(bot.storage._db)
+        self.store = TagStore(bot.storage)
         self.check: Check | None = None
 
     async def cog_load(self) -> None:
@@ -114,7 +125,9 @@ class RiotCog(commands.Cog):
         if game is None:
             return
         if self.check is None or self.check.game is not game:
-            self.check = Check(game)
+            # Partie reprise après un redémarrage : ne pas refaire la vérification ni écraser l'hôte.
+            saved = await self.store.load_check(cog.started_at.isoformat()) if cog.started_at else None
+            self.check = Check.load(game, saved) if saved else Check(game)
         check = self.check
         if game.phase in (Phase.ROLES_ASSIGNED, Phase.IN_GAME) and not check.reminded:
             check.reminded = True
@@ -123,12 +136,16 @@ class RiotCog(commands.Cog):
                 await cog.channel.send(self.texts.get("reminder", players=", ".join(f"<@{uid}>" for uid in missing)))
         if game.phase not in (Phase.DEBATE, Phase.VOTE) or check.closed or cog.started_at is None:
             return
-        check.finished_at = check.finished_at or now
+        key = cog.started_at.isoformat()
+        if check.finished_at is None:
+            check.finished_at = now
+            await self.store.save_check(key, check.dump())
         try:
             data = await self.find_match(check, cog.started_at)
         except RiotKeyError as error:
             LOGGER.error("%s", error)
             check.closed = True
+            await self.store.save_check(key, check.dump())
             await cog.channel.send(self.texts.get("key_refused"))
             return
         except RiotError as error:
@@ -140,14 +157,16 @@ class RiotCog(commands.Cog):
         if data is None:
             if not check.closed and now - check.finished_at >= GIVE_UP_AFTER:
                 check.closed = True
+                await self.store.save_check(key, check.dump())
                 await cog.channel.send(self.texts.get("not_found"))
             return
         check.closed = True
         check.won = data.won
         check.verdicts = verify(game, data, _ms(cog.started_at), self.order_checks)
         game.set_match_result(data.won)
-        await cog.channel.send(self.texts.get("found", result=self.texts.get("win" if data.won else "loss")))
+        await self.store.save_check(key, check.dump())
         await cog.refresh_panel()
+        await cog.channel.send(self.texts.get("found", result=self.texts.get("win" if data.won else "loss")))
         for user_id, verdict in check.verdicts.items():
             key = {True: "dm_done", False: "dm_failed", None: "dm_unknown"}[verdict.done]
             await cog.send_dm(user_id, embed=discord.Embed(title=self.texts.get("dm_title"), description=self.texts.get(key, detail=verdict.detail), color=COLOR))
@@ -194,11 +213,11 @@ class RiotCog(commands.Cog):
         return MatchData(match, timeline, team_id, participants)
 
     # ── Points d'appel de la fin de partie (game/cog.py) ─────────────────
-    def apply_verdicts(self, game) -> None:
+    def apply_verdicts(self, game, force: bool = False) -> None:
         """Remplace les déclarations par les verdicts, juste avant l'affichage des résultats.
 
-        Rien ne change tant qu'il manque un vote ou une déclaration invérifiable : le panneau
-        montrerait sinon quels joueurs ont un rôle vérifiable.
+        Sans `force`, rien ne change tant qu'il manque un vote ou une déclaration invérifiable :
+        le panneau montrerait sinon quels joueurs ont un rôle vérifiable.
         """
         check = self.check
         if check is None or check.game is not game or not check.verdicts or game.phase is not Phase.VOTE:
@@ -211,7 +230,7 @@ class RiotCog(commands.Cog):
         # Objectif calculé par le moteur (votes de l'Escroc) : la déclaration est ignorée.
         automatic = {p.user_id for p in game.players if p.role_id in game.config.scoring.auto_objectives}
         missing = set(game.missing_declarations())
-        if game.missing_voters() or missing - proven.keys() - automatic:
+        if not force and (game.missing_voters() or missing - proven.keys() - automatic):
             return
         check.declared = dict(game._objectives)
         for user_id in missing & automatic:
