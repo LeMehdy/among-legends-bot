@@ -185,7 +185,7 @@ const fields = rows => rows.length > 0 && el("dl", {}, rows.map(([name, value]) 
 function drawTest(test, players) {
   const show = el("select", { onchange: event => { location.hash = `#/salon/${state.code}/${event.target.value}`; } }, players.map(([id, name]) => el("option", { value: id }, name)));
   show.value = test.viewing;
-  return el("section", { class: "test stack" }, el("h2", {}, "Outils de test"), el("label", {}, "Jouer à la place de", show), el("div", { class: "tools" }, test.actions.map(a => drawAction(a, true))));
+  return el("section", { class: "test stack" }, el("h2", {}, "Outils de test"), el("p", { class: "muted" }, "Tu entends seulement les messages du joueur choisi ici."), el("label", {}, "Jouer à la place de", show), el("div", { class: "tools" }, test.actions.map(a => drawAction(a, true))));
 }
 
 function drawAction(action, tool = false) {

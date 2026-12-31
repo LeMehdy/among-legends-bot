@@ -2,13 +2,26 @@
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis;
 const FRESH = 180; // secondes : au-delà, un message manqué n'est plus lu tout haut
-let armed = false, hidden = false, audio = null, current = null, voices = [], latest = null, onHide = () => {};
+let armed = false, hidden = false, talking = false,  audio = null, current = null, voices = [], latest = null, onHide = () => {};
 let prefs = {}, heard = {};
 try { prefs = JSON.parse(localStorage.alerts || "{}"); heard = JSON.parse(sessionStorage.heard || "{}"); } catch { /* stockage bloqué */ }
 const keep = () => { try { localStorage.alerts = JSON.stringify(prefs); sessionStorage.heard = JSON.stringify(heard); } catch { /* idem */ } };
 
 export const isHidden = () => hidden;
 const say = text => { $("sound-state").textContent = text; };
+const LISTEN = "Tu dois entendre deux notes, puis ma voix. Sinon, vérifie que l'onglet n'est pas en muet (clic droit sur l'onglet) et que Windows envoie le son au bon casque.";
+// Le navigateur coupe le son à chaque rechargement, jusqu'au premier clic sur la page.
+const touched = () => navigator.userActivation?.hasBeenActive ?? false;
+
+function arm(text) {
+  armed = true;
+  $("arm").hidden = true;
+  $("sound").classList.remove("off");
+  try { audio = new AudioContext(); } catch { /* pas de son, la voix suffit */ }
+  chime();
+  speak(text);
+  if (!prefs.armed) { prefs.armed = true; keep(); }
+}
 
 function loadVoices() {
   voices = synth ? synth.getVoices().filter(v => /^fr/i.test(v.lang)) : [];
@@ -22,17 +35,19 @@ const spoken = text => text.replace(/\p{Extended_Pictographic}|\uFE0F/gu, "").re
 
 export function speak(text, interrupt = false) {
   if (!synth) return say("Ce navigateur ne sait pas lire un texte. Essaie avec Chrome ou Edge.");
-  if (interrupt) synth.cancel();
+  if (interrupt) { synth.cancel(); talking = false; }
+  synth.resume(); // Chrome reste parfois en pause après une longue attente
   const words = current = new SpeechSynthesisUtterance(spoken(text)); // gardé en mémoire : sinon Chrome peut couper la lecture
   const voice = voices.find(v => v.voiceURI === $("voice").value);
   if (voice) words.voice = voice;
   words.lang = "fr-FR"; words.rate = +$("rate").value; words.volume = +$("volume").value;
   let started = false;
   const failed = () => { if (current === words) say("La voix n'a pas pu parler. Choisis-en une autre dans « Régler la voix »."); };
-  words.onstart = () => { started = true; ready(); };
-  words.onerror = event => { if (!["canceled", "interrupted"].includes(event.error)) failed(); };
+  words.onstart = () => { started = talking = true; ready(); };
+  words.onend = () => { talking = false; };
+  words.onerror = event => { talking = false; if (!["canceled", "interrupted"].includes(event.error)) failed(); };
   synth.speak(words);
-  setTimeout(() => { if (!started && !synth.speaking) failed(); }, 4000);
+  setTimeout(() => { if (!started && !talking) failed(); }, 4000);
 }
 
 function chime() {
@@ -67,8 +82,14 @@ function ready() {
 export function receive(room, messages, quiet = false) {
   latest = messages[0] || null;
   $("replay").hidden = !armed || !latest;
-  if (!armed) return;
+  // Son déjà activé avant le rechargement, et un clic a eu lieu depuis : on le rallume tout seul.
+  if (!armed && prefs.armed && touched()) arm("Son rallumé.");
+  $("sound").classList.toggle("off", !armed);
   const fresh = messages.filter(m => m.id > (heard[room] || 0) && m.age < FRESH).reverse();
+  if (!armed) {
+    if (fresh.length) say("Le son est coupé et un message t'attend. Active la voix pour l'entendre.");
+    return;
+  }
   if (messages.length) { heard[room] = messages[0].id; keep(); }
   if (!fresh.length || quiet) return;
   chime();
@@ -83,18 +104,20 @@ export function setup(changed, replayRoom) {
   synth?.addEventListener?.("voiceschanged", loadVoices);
   for (const id of ["rate", "volume"]) if (prefs[id]) $(id).value = prefs[id];
   for (const id of ["voice", "rate", "volume"]) $(id).onchange = () => { prefs[id] = $(id).value; keep(); };
-  say("Active la voix, puis mets ton casque. Sans ça, tu n'entendras pas tes ordres.");
+  say(prefs.armed ? "Le son est coupé depuis le rechargement de la page. Clique n'importe où pour le rallumer." : "Le son est coupé. Active la voix, puis mets ton casque. Sans ça, tu n'entendras pas tes ordres.");
+  const wake = () => { if (!armed && prefs.armed && !$("sound").hidden) { arm("Son rallumé."); replayRoom(); } };
+  for (const event of ["click", "keyup"]) addEventListener(event, wake);
   $("arm").onclick = async () => {
-    armed = true;
-    $("arm").hidden = true;
-    try { audio = new AudioContext(); } catch { /* pas de son, la voix suffit */ }
-    speak("Voix activée. Bonne partie.");
+    if (!armed) arm("Voix activée. Bonne partie.");
     if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
     ready();
     replayRoom();
   };
   $("replay").onclick = () => latest && speak(latest.text, true);
-  $("test").onclick = () => speak("Voilà ma voix.", true);
+  $("test").onclick = () => {
+    if (armed) { chime(); speak("Voilà ma voix.", true); } else { arm("Voilà ma voix."); replayRoom(); }
+    $("sound-help").textContent = LISTEN;
+  };
   $("hide").onclick = () => {
     hidden = !hidden;
     $("hide").textContent = hidden ? "Montrer l'écran" : "Cacher l'écran";
