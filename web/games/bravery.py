@@ -21,6 +21,7 @@ REROLLS = 1
 # Classes de champions qui ont leur place à chaque rôle. La première classe d'un champion est la principale.
 FITS = {"top": {"Fighter", "Tank"}, "jungle": {"Fighter", "Assassin", "Tank"}, "mid": {"Mage", "Assassin"}, "bot": {"Marksman"}, "support": {"Support", "Tank"}}
 TREES = {"kPhysical": {"Precision", "Domination"}, "kMagic": {"Sorcery", "Domination"}, "tank": {"Resolve"}}
+ABOUT = {RANDOM: "Le site choisit pour toi", OK: "Un build jouable", HARD: "Tout au hasard", HELL: "Mauvais rôle, pires objets"}
 RULES = "\n".join(("Achète les objets dans l'ordre, sans en changer.", "Mets tous tes points dans la première compétence, puis la deuxième, puis la troisième.", "Prends les sorts d'invocateur et les runes du tirage.",
                    "N'achète pas de balise. La relique gratuite est autorisée.", "L'objet de départ de la jungle ou du support se vend quand il te faut la place.", "Interdit de voter la reddition."))
 
@@ -161,9 +162,9 @@ class UltimateBravery(PartyGame):
 
     def view(self, user_id, now):
         build = self.builds.get(user_id) if self.phase != "lobby" else None
-        view = {"phase": self.LABELS[self.phase], "intro": self._intro(), "headline": self._headline(build), "calm": True, "players": self._players(), "size": self.MAX_PLAYERS, "elapsed": None,
+        view = {"phase": self.LABELS[self.phase], "intro": self._intro(), "headline": None if self._between_rounds else self._headline(build), "calm": True, "players": self._players(), "size": self.MAX_PLAYERS, "elapsed": None,
                 "cards": [{"title": "Les règles du tirage", "text": RULES, "fields": []}] if self.phase in ("draw", "playing") else [], "actions": self._actions(user_id),
-                "sheet": self._sheet(user_id) if build else None, "sheets": [self._sheet(uid) for uid in self.seats if uid != user_id and self._joined(uid)] if self.phase != "lobby" else []}
+                "sheet": self._sheet(user_id) if build and not self._between_rounds else None, "sheets": [] if self._between_rounds else [self._sheet(uid) for uid in self.seats if uid != user_id and self._joined(uid)]}
         if self.phase in ("result", "over"):
             view["scores"], view["table"], view["notes"] = self._scores(), None, []
         return view
@@ -185,7 +186,7 @@ class UltimateBravery(PartyGame):
             tags = self._tags(uid)
             if self._between_rounds:
                 role, level = self._wish(uid)
-                tags += [ROLES.get(role, "Rôle au hasard"), LEVELS.get(level, "Difficulté au hasard")]
+                tags.append("Au hasard" if role == level == RANDOM else f"{ROLES.get(role, 'Rôle au hasard')}, {LEVELS.get(level, 'Random')}")
             elif uid in self.seats:
                 build = self.builds[uid]
                 tags += [build["champion"]["name"], LEVELS[build["level"]]]
@@ -199,14 +200,22 @@ class UltimateBravery(PartyGame):
         build, runes = self.builds[user_id], self.builds[user_id]["runes"]
         champion = build["champion"]
 
+        # Images qui défilent pendant le tirage : toujours les mêmes pour un champion, sinon la fiche changerait à chaque envoi.
+        dice = random.Random(champion["id"])
+
         def icons(entries):
             return [{"name": entry["name"], "image": entry["image"]} for entry in entries]
-        groups = [{"label": "Objets, dans cet ordre", "icons": icons(build["items"]), "ordered": True},
-                  {"label": "Compétences à monter", "icons": [{"name": f"{s['key']} · {s['name']}", "image": s["image"]} for s in build["max"]], "ordered": True},
-                  {"label": "Sorts d'invocateur", "icons": icons(build["spells"])},
+
+        def reel(entries, count=8):
+            return [entry["image"] for entry in dice.sample(entries, min(count, len(entries)))]
+        every_rune = [rune for tree in self.data["runes"] for slot in tree["slots"] for rune in slot]
+        reels = {"items": reel(self.data["items"]), "spells": reel(self.data["summoners"]), "runes": reel(every_rune), "max": [image for c in dice.sample(self.data["champions"], 4) for image in (s["image"] for s in c["spells"][:2])]}
+        groups = [{"label": "Objets, dans cet ordre", "icons": icons(build["items"]), "ordered": True, "reel": reels["items"]},
+                  {"label": "Compétences à monter", "icons": [{"name": f"{s['key']} · {s['name']}", "image": s["image"]} for s in build["max"]], "ordered": True, "reel": reels["max"]},
+                  {"label": "Sorts d'invocateur", "icons": icons(build["spells"]), "reel": reels["spells"]},
                   *([{"label": "Objet de départ", "icons": icons([build["starter"]])}] if build["starter"] else []),
-                  {"label": f"Runes principales : {runes['first']}", "icons": icons(runes["main"]), "extra": True},
-                  {"label": f"Runes secondaires : {runes['second']}", "icons": icons(runes["extra"]), "extra": True},
+                  {"label": f"Runes principales : {runes['first']}", "icons": icons(runes["main"]), "extra": True, "reel": reels["runes"]},
+                  {"label": f"Runes secondaires : {runes['second']}", "icons": icons(runes["extra"]), "extra": True, "reel": reels["runes"]},
                   {"label": "Fragments", "icons": icons(runes["shards"]), "small": True, "extra": True}]
         # Format des sets d'objets du client LoL : Collection, Objets, Importer.
         blocks = [{"type": f"{n}. {item['name']}", "items": [{"id": item["id"], "count": 1}]} for n, item in enumerate(build["items"], 1)]
@@ -215,6 +224,7 @@ class UltimateBravery(PartyGame):
         item_set = {"title": f"Bravery {champion['name']}", "associatedMaps": [11], "associatedChampions": [int(champion["key"])], "blocks": blocks}
         return {"id": user_id, "name": self._name(user_id), "title": champion["name"], "tags": [ROLES[build["role"]], LEVELS[build["level"]]], "level": build["level"],
                 "image": f"{lol_data.DDRAGON}/cdn/img/champion/centered/{champion['id']}_0.jpg", "groups": groups,
+                "reel": [f"{lol_data.DDRAGON}/cdn/{self.data['version']}/img/champion/{c['id']}.png" for c in dice.sample(self.data["champions"], 12)] + [f"{lol_data.DDRAGON}/cdn/{self.data['version']}/img/champion/{champion['id']}.png"],
                 "copy": {"label": "Copier les objets pour LoL", "text": json.dumps(item_set, ensure_ascii=False), "done": "Copié. Dans le client LoL : Collection, Objets, Importer un set, puis colle."}}
 
     def _scores(self):
@@ -246,8 +256,10 @@ class UltimateBravery(PartyGame):
             role, level = self._wish(user_id)
             taken = {self._wish(uid)[0] for uid, _ in self.players if uid != user_id}
             roles = [(RANDOM, "Au hasard"), *((key, name) for key, name in ROLES.items() if key not in taken)]
-            out.append(action("choose", "Valider mon choix", fields=[field("role", "Ton rôle", roles, role), field("level", "Difficulté du build", [(RANDOM, "Random"), *LEVELS.items()], level)],
-                              note="OK : un build jouable. Hard : tout au hasard. Enfer : un champion hors de son rôle, avec les pires objets pour lui."))
+            # `look` : l'écran montre une carte et des images. Les rôles pris restent dessinés, mais sont refusés s'ils sont envoyés.
+            out.append(action("choose", "Valider mon choix", fields=[
+                field("role", "Ton rôle", roles, role, look="map", spots=[(RANDOM, "Au hasard"), *ROLES.items()], others=[[self._name(uid), self._wish(uid)[0]] for uid, _ in self.players if uid != user_id]),
+                field("level", "Difficulté du build", [*LEVELS.items(), (RANDOM, "Random")], level, about=ABOUT, bonus={key: f"+{points}" for key, points in WIN_POINTS.items()})]))
             if host:
                 out.append(action("start", "Tirer les builds" if self.phase == "lobby" else "Nouveau tirage", kind="primary"))
             elif self.phase == "result" and self.stalled:

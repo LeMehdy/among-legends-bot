@@ -90,7 +90,7 @@ export const RULES = [{
   roles: [
     { dog: 0, name: "OK", text: "Un champion à sa place, avec des objets et des runes de son type, et Saut éclair. C'est bizarre, mais ça se joue.", points: "1 point de plus en cas de victoire." },
     { dog: 10, name: "Hard", text: "Le vrai Ultimate Bravery : tout est tiré au hasard, sans aucune logique.", points: "2 points de plus en cas de victoire." },
-    { dog: 7, name: "Enfer", text: "Un champion hors de son rôle, les objets du mauvais type de dégâts, et pas de Saut éclair.", points: "3 points de plus en cas de victoire." },
+    { dog: 13, name: "Enfer", text: "Un champion hors de son rôle, les objets du mauvais type de dégâts, et pas de Saut éclair.", points: "3 points de plus en cas de victoire." },
   ],
   more: [
     ["Ce qu'il faut respecter", "Achète les objets dans l'ordre et n'en change pas.\nMets tous tes points dans la première compétence indiquée, puis la deuxième, puis la troisième. L'ultime se monte normalement.\nPrends les sorts d'invocateur et les runes du tirage.\nN'achète pas de balise. La relique gratuite est autorisée.\nNe vote jamais la reddition."],

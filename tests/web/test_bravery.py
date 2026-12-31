@@ -186,3 +186,15 @@ async def test_robots_play_without_touching_the_scores(storage):
     await act(room, 1, "declare", respected="yes")
     await room.act_test(1, "robots", {}, T0)
     assert room.phase == "result" and not (await UltimateBravery.score_page(storage, 1))["board"]
+
+
+async def test_map_shows_everyone_and_the_reels_never_change(storage):
+    game = UltimateBravery.create(1, "Nox", storage)
+    await game.act(2, "Kiwi", "join", {}, 0)
+    await game.act(2, "Kiwi", "choose", {"role": "mid", "level": "ok"}, 0)
+    role = next(a for a in game.view(1, 0)["actions"] if a["id"] == "choose")["fields"][0]
+    assert role["others"] == [["Kiwi", "mid"]]
+    assert "mid" in dict(role["spots"]) and "mid" not in dict(role["options"])
+    await game.act(1, "Nox", "start", {}, 0)
+    sheet = game.view(1, 0)["sheet"]
+    assert sheet == game.view(1, 0)["sheet"] and sheet["reel"][-1].endswith(f"/{game.builds[1]['champion']['id']}.png")
