@@ -26,8 +26,13 @@ Le site se joue sans Discord et sans le bot : comptes, salons, rôles secrets, o
 
 Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscription s'affiche au démarrage, puis sur l'accueil du site. Chaque joueur clique sur **Activer la voix et les notifications** et garde la page ouverte pendant la partie.
 
-- **Tester seul** : crée ton compte sur le site, puis lance `.venv/Scripts/python -m web --admin TonPseudo`. L'accueil propose alors une partie de test avec des robots, où tu joues à la place de chacun, choisis les rôles et déclenches les ordres. Rien n'est compté dans les scores. Les droits d'admin ne se donnent que depuis ce PC et ne montrent rien des vraies parties.
-- **Mot de passe oublié** : l'admin crée un lien de secours sur l'accueil du site et l'envoie au joueur. Il sert une seule fois, pendant 24 heures. Depuis ce PC, `.venv/Scripts/python -m web --mot-de-passe Pseudo` change le mot de passe de n'importe quel compte, admin compris.
+- **Tester seul** : crée ton compte sur le site, puis lance `.venv/Scripts/python -m web --admin TonPseudo`. L'espace Admin propose alors une partie de test avec des robots, où tu joues à la place de chacun, choisis les rôles et déclenches les ordres. Rien n'est compté dans les scores. Les droits d'admin ne se donnent que depuis ce PC et ne montrent rien des vraies parties.
+- **Mot de passe oublié** : l'admin crée un lien de secours dans l'espace Admin du site et l'envoie au joueur. Il sert une seule fois, pendant 24 heures. Depuis ce PC, `.venv/Scripts/python -m web --mot-de-passe Pseudo` change le mot de passe de n'importe quel compte, admin compris.
+- **Lancer sans terminal** : double-clique sur `DOGaming.cmd`. Il relance le site s'il s'arrête tout seul. Une tâche planifiée Windows nommée `DOGaming` peut l'ouvrir à chaque connexion.
+- **Sauvegardes** : une copie de la base par jour dans `data/sauvegardes`, et dans un deuxième dossier si `SITE_BACKUP_DIR` est défini (par exemple dans `data/reglages.cmd`). Les 14 dernières sont gardées. Pour revenir en arrière : arrête le site, puis copie `site-AAAA-MM-JJ.db` à la place de `data/site.db`.
+- **Veille** : Windows ne se met pas en veille tant qu'un joueur est dans un salon, et 15 minutes de plus.
+- **Hôte absent** : après une minute, un autre joueur devient hôte et peut retirer l'absent entre deux manches.
+- **Espace admin** : code d'invitation à changer, comptes à dépanner ou à supprimer, parties de test.
 - Par défaut, le site n'est visible que depuis ce PC. Pour y inviter des amis, il faut un tunnel HTTPS (par exemple Tailscale Funnel) vers ce port.
 - Les scores du site sont dans `SITE_DB_PATH`, séparés de ceux du bot.
 - Windows peut masquer les notifications pendant un jeu en plein écran ; la voix, elle, passe toujours.

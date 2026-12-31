@@ -4,11 +4,13 @@ import { createDial } from "./dial.js";
 import { ask, calmMotion, el } from "./dom.js";
 import { GAMES } from "./games.js";
 import { createPicker } from "./picker.js";
+import { moodButtons, pop } from "./react.js";
 import { RULES } from "./rules.js";
 import { createSlots } from "./slots.js";
 
 const $ = id => document.getElementById(id);
-let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, shownSheet = null, met = new Set();
+let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
+try { seat = JSON.parse(sessionStorage.seat || "null"); } catch { /* stockage bloqué */ }
 
 // ── Outils ───────────────────────────────────────────────────────────────
 const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
@@ -16,6 +18,7 @@ const tone = n => n > 0 ? "good" : n < 0 ? "bad" : "muted";
 
 // La photo choisie par le joueur. Sinon, un chien toujours le même pour un pseudo, sauf s'il est déjà pris dans la liste.
 const DOGS = ["Hélice", "Aviateur", "Couronne", "Caniche", "Beagle", "Gamer", "Pompier", "Alien", "Fleurs", "Magicien", "Fêtard", "Star"];
+const dogOf = (names, name) => +dogs(names)(name).className.match(/d(\d+)/)[1];
 const face = (dog, size = "") => el("img", { class: `dog d${dog} ${size}`, src: `/static/art/dog${dog}.png`, alt: "" });
 function dogs(names) {
   const chosen = me?.avatars || {}, given = new Map(names.filter(name => name in chosen).map(name => [name, chosen[name]])), taken = new Set(given.values());
@@ -35,7 +38,11 @@ const logo = () => el("img", { class: "logo", src: "/static/art/logo.png", alt: 
 // Le bloc de la voix vit dans la page du salon ; il est rangé ici avant d'effacer la page.
 function clear(...content) { $("offline").before($("sound")); $("main").replaceChildren(...content.filter(Boolean)); }
 
-function fail(message) { $("error").textContent = message || ""; $("error").hidden = !message; }
+function fail(message) {
+  $("error").textContent = message || ""; $("error").hidden = !message;
+  clearTimeout(failTimer);
+  if (message) failTimer = setTimeout(fail, 9000); // le message flotte au-dessus de la page
+}
 
 async function api(path, data) {
   let response;
@@ -75,8 +82,22 @@ function zone(id, data, draw) {
   }
 }
 
+// Copie un texte, ou ouvre le partage du téléphone pour un lien. `note` dit ce qui s'est passé.
+async function give(text, note, done) {
+  const isLink = text.startsWith("http");
+  if (isLink && navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: "DOGaming", text: "Viens jouer sur DOGaming", url: text }); return; } catch (error) { if (error.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(text); note.textContent = isLink && localOnly() ? "Lien copié, mais il ne marche que sur ce PC. Pour un ami, ouvre le site par son adresse publique et recommence." : done; }
+  catch { note.textContent = `Copie-le à la main : ${text}`; }
+}
+const localOnly = () => /^(localhost|127\.)/.test(location.hostname);
+const inviteLink = room => `${location.origin}/#/invitation/${me.invite}${room ? `/${room}` : ""}`;
+const invitation = () => location.hash.match(/^#\/invitation\/(\w+)(?:\/(\w+))?$/);
+
 // ── Connexion ────────────────────────────────────────────────────────────
-function drawLogin(signup = false) {
+function drawLogin(signup = Boolean(invitation())) {
+  const invited = invitation();
   const send = run(async event => {
     const data = Object.fromEntries(new FormData(event.target));
     await api(signup ? "/api/signup" : "/api/login", data);
@@ -84,10 +105,11 @@ function drawLogin(signup = false) {
   });
   clear(el("div", { class: "hero login" }, logo(), el("div", { class: "panel" },
     el("h1", {}, signup ? "Créer ton compte" : "Se connecter"),
+    invited && el("p", {}, `${signup ? "Tu es invité ! Choisis un pseudo et un mot de passe" : "Connecte-toi"}${invited[2] ? ", et tu arrives direct dans le salon." : "."}`),
     el("form", { onsubmit: send },
       el("label", {}, "Pseudo", el("input", { name: "name", required: true, maxlength: 20, autocomplete: "username" })),
       el("label", {}, signup ? "Mot de passe (8 caractères minimum)" : "Mot de passe", el("input", { name: "password", type: "password", required: true, minlength: signup ? 8 : null, maxlength: 200, autocomplete: signup ? "new-password" : "current-password" })),
-      signup && el("label", {}, "Code d'invitation", el("input", { name: "invite", required: true, autocomplete: "off" })),
+      signup && el("label", {}, "Code d'invitation", el("input", { name: "invite", required: true, autocomplete: "off", value: invited?.[1] })),
       el("button", { class: "primary" }, signup ? "Créer mon compte" : "Se connecter")),
     el("button", { onclick: () => { fail(); drawLogin(!signup); } }, signup ? "J'ai déjà un compte" : "Créer un compte"),
     !signup && el("details", {}, el("summary", {}, "Mot de passe oublié ?"), el("p", {}, "Demande à l'admin du site de t'envoyer un lien de secours. Tu pourras choisir un nouveau mot de passe.")))));
@@ -106,21 +128,32 @@ function drawReset(token) {
       el("button", { class: "primary" }, "Enregistrer et me connecter")))));
 }
 
-function drawRescue() {
-  const link = el("input", { readonly: true, "aria-label": "Lien de secours", onfocus: event => event.target.select() }), note = el("p", { role: "status" });
-  const result = el("div", { class: "stack", hidden: true }, link, el("div", { class: "row" }, el("button", { onclick: run(async () => {
-    try { await navigator.clipboard.writeText(link.value); note.textContent = "Lien copié."; } catch { link.focus(); note.textContent = "Copie le lien sélectionné."; }
-  }) }, "Copier le lien")), note);
-  const send = run(async event => {
-    const name = new FormData(event.target).get("name");
-    link.value = `${location.origin}/#/mot-de-passe/${(await api("/api/resets", { name })).token}`;
-    result.hidden = false;
-    note.textContent = /^(localhost|127\.)/.test(location.hostname) ? "Ce lien ne marche que sur ce PC. Pour un ami, ouvre le site par son adresse publique et recommence."
-      : `Envoie ce lien à ${name}, et à personne d'autre. Il marche une seule fois, pendant 24 heures.`;
-  });
-  return [el("div", { class: "rescue stack" }, el("h3", {}, "Mot de passe oublié"), el("form", { onsubmit: send },
-    el("label", {}, "Qui a oublié son mot de passe ?", el("select", { name: "name", required: true }, el("option", { value: "" }, "Choisis…"), me.players.map(name => el("option", { value: name }, name)))),
-    el("div", { class: "row" }, el("button", {}, "Créer un lien de secours"))), result)];
+// ── Espace de l'admin ────────────────────────────────────────────────────
+async function rescue(name) {
+  const link = `${location.origin}/#/mot-de-passe/${(await api("/api/resets", { name })).token}`, note = el("p", { role: "status", class: "muted" });
+  const box = el("dialog", { class: "ask", onclose: () => box.remove() }, el("form", { method: "dialog" }, el("img", { src: "/static/art/dog8.png", alt: "" }), el("p", {}, `Le lien de secours de ${name}`),
+    el("input", { readonly: true, value: link, "aria-label": "Lien de secours", onfocus: event => event.target.select() }),
+    el("p", { class: "muted" }, localOnly() ? "Ce lien ne marche que sur ce PC. Pour un ami, ouvre le site par son adresse publique et recommence." : `Envoie-le à ${name}, et à personne d'autre. Il marche une seule fois, pendant 24 heures.`), note,
+    el("div", { class: "row" }, el("button", { type: "button", class: "primary", onclick: run(async () => { await navigator.clipboard.writeText(link).then(() => { note.textContent = "Lien copié."; }, () => { note.textContent = "Copie le lien sélectionné."; }); }) }, "Copier le lien"), el("button", {}, "Fermer"))));
+  document.body.append(box);
+  box.showModal();
+}
+
+async function drawAdmin() {
+  const here = location.hash;
+  Object.assign(me, await api("/api/me"));
+  if (location.hash !== here) return;
+  const dog = dogs(me.players), note = el("p", { role: "status", class: "muted" });
+  const test = game => run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id, test: true })).code}`; });
+  clear(el("h1", {}, "Espace admin"),
+    el("section", { class: "panel invite" }, el("img", { src: "/static/art/dog8.png", alt: "" }), el("div", { class: "stack" }, el("h2", {}, "Le code d'invitation"), el("div", { class: "row" }, el("code", {}, me.invite),
+      el("button", { class: "small", onclick: run(() => give(inviteLink(), note, "Lien copié.")) }, "Copier le lien"),
+      me.manage && el("button", { class: "small", onclick: run(async () => { if (await ask("Changer le code ? L'ancien code et les liens déjà envoyés ne marcheront plus. Les comptes existants ne changent pas.", "Changer le code")) { await api("/api/invite", {}); await drawAdmin(); } }) }, "Changer le code")), note)),
+    el("section", { class: "stack" }, el("h2", {}, "Les comptes"), me.players.length ? el("ul", { class: "ranks accounts" }, me.players.map(name => el("li", {}, dog(name), el("strong", {}, playerLink(name)),
+      el("button", { class: "small", onclick: run(() => rescue(name)) }, "Mot de passe oublié"),
+      me.manage && el("button", { class: "small danger", onclick: run(async () => { if (await ask(`Supprimer le compte de ${name} pour toujours ? Il ne pourra plus se connecter et quittera les classements.`, "Supprimer le compte")) { await api("/api/accounts/delete", { name }); await drawAdmin(); } }) }, "Supprimer")))) : el("p", { class: "bubble" }, "Personne d'autre n'a encore de compte.")),
+    el("section", { class: "panel" }, el("h2", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
+      el("div", { class: "row" }, me.games.map(game => el("button", { class: "small", onclick: test(game) }, `Tester ${game.name}`)))));
 }
 
 // ── Accueil ──────────────────────────────────────────────────────────────
@@ -130,15 +163,14 @@ function drawHome() {
     clear(el("section", { class: "hero" }, el("h1", {}, logo()), el("div", { id: "play", class: "row" }, el("button", { class: "primary big", onclick: glide }, "Choisir un jeu"))),
       el("section", { id: "open", class: "stack" }, el("h2", { id: "rooms-title" }, "Salons ouverts"), el("div", { id: "rooms" })),
       el("section", { class: "stack" }, el("h2", { id: "games-title" }, "À quoi on joue ?"), el("div", { id: "games" })), el("section", { id: "best", class: "stack" }),
-      el("section", { class: "panel invite" }, el("img", { src: "/static/art/dog8.png", alt: "" }), el("div", { class: "stack" }, el("h2", {}, "Invite un ami"), el("p", {}, "Il lui faut ce code pour créer son compte."),
-        el("div", { class: "row" }, el("code", {}, me.invite), el("button", { class: "small", onclick: run(async () => { try { await navigator.clipboard.writeText(me.invite); invite.textContent = "Code copié."; } catch { invite.textContent = "Sélectionne le code pour le copier."; } }) }, "Copier")), invite)),
-      me.admin && el("details", { class: "panel admin" }, el("summary", {}, "Coin de l'admin"), el("div", { id: "tests", class: "stack" }), me.players?.length > 0 && drawRescue()));
+      el("section", { class: "panel invite" }, el("img", { src: "/static/art/dog8.png", alt: "" }), el("div", { class: "stack" }, el("h2", {}, "Invite un ami"), el("p", {}, "Envoie-lui ce lien : il crée son compte et il arrive dans la meute."),
+        el("div", { class: "row" }, el("button", { class: "primary", onclick: run(() => give(inviteLink(), invite, "Lien copié. Colle-le à ton pote.")) }, "Inviter un pote"), el("p", { class: "muted" }, "ou donne-lui le code ", el("code", { id: "code" }))), invite)));
     drawn = {};
     drawBest().catch(() => {}); // le podium est un plus : l'accueil marche sans lui
   }
   const open = game => run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id })).code}`; });
-  if (me.admin) zone("tests", state.games, games => [el("h3", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
-    el("div", { class: "row" }, games.map(game => el("button", { class: "small", onclick: run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id, test: true })).code}`; }) }, `Tester ${game.name}`)))]);
+  $("code").textContent = me.invite;
+  if (seat && !state.rooms.some(room => room.code === seat.code)) keepSeat(null);
   $("open").hidden = !state.rooms.length;
   zone("rooms", [state.rooms, state.games], ([rooms, games]) => rooms.map(room => { const dog = dogs(room.players), id = games.find(game => game.name === room.game)?.id; return el("article", { class: "room", "data-world": id },
     el("div", { class: "heads" }, room.players.map(name => dog(name))), el("h3", {}, `${room.test ? "Test, " : ""}${room.game}`), el("p", {}, `${room.phase === "Lobby" ? "En attente" : room.phase}, ${room.players.length} sur ${room.size}. ${room.players.join(", ")}`),
@@ -162,7 +194,7 @@ async function drawBest() {
 // ── Salon ────────────────────────────────────────────────────────────────
 function drawRoom() {
   if (!$("room-head")) {
-    clear(el("section", { id: "scene" }, el("div", { id: "room-head" }), el("div", { id: "latest", "aria-live": "polite" }), el("div", { id: "players" })), el("div", { id: "sound-slot", class: "slot" }),
+    clear(el("section", { id: "scene" }, el("div", { id: "room-head" }), el("div", { id: "latest", "aria-live": "polite" }), el("div", { id: "players" }), el("div", { id: "crew", class: "row" })), el("div", { id: "sound-slot", class: "slot" }),
       ...["results", "picker", "sheet", "dial", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : $("sound-slot")).append($("sound"));
@@ -187,6 +219,17 @@ function drawRoom() {
     const fresh = !met.has(p.id); met.add(p.id);
     return el("li", { class: `${p.online ? "" : "away"}${fresh ? " fresh" : ""}` }, dog(p.name), el("strong", {}, p.name), [...p.tags.filter(tag => tag !== "Simulé"), ...(p.online ? [] : ["Absent"])].map(tag => el("span", {}, tag)));
   }), room && Array.from({ length: Math.min(size - players.length, 3) }, () => el("li", { class: "free-seat" }, el("i"), el("span", {}, "Libre")))); });
+  const joined = !state.actions.some(a => a.id === "join"), viewer = state.players.find(p => String(p.id) === as)?.name || me.name;
+  keepSeat(joined && state.players.some(p => p.name === viewer) ? { code: state.code, as, game: state.game } : null);
+  zone("crew", [waiting && !state.test && state.players.length < state.size ? me.invite : null, state.reactions?.length ? [state.reactions, dogOf(state.players.map(p => p.name), viewer)] : null, state.code], ([invite, moods, code]) => {
+    const note = el("p", { role: "status", class: "bubble" });
+    return [moods && moodButtons(...moods, kind => {
+      if (socket?.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({ react: kind }));
+      showMood(viewer, kind);
+      return true;
+    }), invite && el("button", { onclick: run(() => give(inviteLink(code), note, "Lien copié. Il mène tout droit dans ce salon.")) }, "Inviter un pote"), invite && note];
+  });
   drawPicker(chosen);
   zone("sheet", secret ? null : state.sheet, sheet => {
     if (!sheet) { if (!state.sheet) shownSheet = null; return null; }
@@ -210,6 +253,24 @@ function drawRoom() {
   zone("exits", state.actions.filter(leaves), actions => actions.map(a => drawAction(a)));
   zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && el("div", { class: "panel" }, el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))));
   zone("results", [state.scores, state.table, state.notes], drawResults);
+}
+
+// Le chien sort du bas de l'écran, à la place du joueur dans la meute.
+function showMood(name, kind) {
+  const names = state.players.map(p => p.name), i = names.indexOf(name);
+  if (i >= 0) pop(name, dogOf(names, name), kind, (i + 1) / (names.length + 1));
+}
+
+// Le salon où l'on joue : la barre du haut y ramène depuis les autres pages.
+function keepSeat(wanted) {
+  if (JSON.stringify(seat) === JSON.stringify(wanted)) return;
+  seat = wanted;
+  try { sessionStorage.seat = JSON.stringify(seat); } catch { /* stockage bloqué */ }
+  drawBack();
+}
+function drawBack() {
+  $("back").hidden = !seat || location.hash.startsWith("#/salon/");
+  if (seat) { $("back").textContent = "Retour au salon"; $("back").href = `#/salon/${seat.code}${seat.as ? `/${seat.as}` : ""}`; }
 }
 
 // Comme le cadran, la carte garde son élément : le chien y glisse d'un rôle à l'autre.
@@ -346,10 +407,21 @@ const profileHash = name => `#/profil/${encodeURIComponent(name)}`;
 const playerLink = name => me.avatars ? el("a", { href: profileHash(name) }, name) : name;
 
 function drawMe() {
-  $("me").toggleAttribute("aria-current", location.hash.startsWith("#/profil"));
-  if (me.avatars) $("me").href = "#/profil";
-  $("me").replaceChildren(...(me.avatars ? [dogs([me.name])(me.name)] : []), el("span", {}, me.name));
+  $("me").replaceChildren(dogs([me.name])(me.name), el("span", {}, me.name));
+  $("admin-link").hidden = !me.admin;
+  mark();
 }
+
+// La pastille verte glisse d'une page à l'autre.
+function mark() {
+  const here = location.hash.match(/^#\/(scores|regles|admin|profil)/)?.[0] || "#/", links = [...document.querySelectorAll("#top nav a")];
+  for (const link of links) { if (link.hash === here) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); }
+  const on = links.find(link => link.hash === here), pill = $("mark");
+  if (!on || $("top").hidden) return;
+  pill.style.setProperty("--x", `${on.offsetLeft}px`); pill.style.setProperty("--w", `${on.offsetWidth}px`);
+  if (pill.hidden) { pill.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => pill.classList.add("glides"))); } // la première fois, elle est déjà en place
+}
+new ResizeObserver(mark).observe(document.querySelector("#top nav"));
 
 async function drawProfile(link) {
   let wanted = "";
@@ -376,7 +448,7 @@ async function drawProfile(link) {
       page.roles.length > 0 && el("div", {}, el("h3", {}, "Rôles joués"), el("ul", { class: "played" }, page.roles.map(([role, count]) => el("li", {}, role, el("b", {}, `${count}`)))))))),
     badges.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Succès"), el("ul", { class: "medals" }, [...badges].sort((a, b) => b.done - a.done).map(badge))),
     others.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))),
-    data.mine && el("div", { class: "row" }, el("button", { class: "small", onclick: run(async () => { await api("/api/logout", {}); me = null; route(); }) }, "Se déconnecter")));
+    data.mine && el("div", { class: "row" }, el("button", { class: "small", onclick: run(async () => { await api("/api/logout", {}); me = null; keepSeat(null); route(); }) }, "Se déconnecter")));
 }
 
 // ── Règles ───────────────────────────────────────────────────────────────
@@ -410,8 +482,10 @@ function connect(room) {
     retry = 0; lostSaid = false; clearTimeout(lostTimer); lostTimer = 0;
     $("offline").hidden = true;
     const message = JSON.parse(event.data);
+    if (message.type === "reaction") return state?.type === "room" && showMood(message.by, message.kind);
     if (message.type === "live") return dial?.live(message, () => dogs(state.players.map(p => p.name))(message.by));
     state = message; stateAt = performance.now();
+    if (state.invite) me.invite = state.invite;
     if (state.avatars) { me.avatars = state.avatars; drawMe(); }
     draw();
   };
@@ -432,6 +506,7 @@ function draw() {
   if (!state) return;
   if (state.type === "gone") {
     disconnect();
+    keepSeat(null);
     clear(el("div", { class: "panel empty" }, el("img", { src: "/static/art/dog12.png", alt: "" }), el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée, ou le salon est resté vide plus de 3 minutes."), el("a", { class: "button", href: "#/" }, "Retour à l'accueil")));
   } else if (state.type === "home") drawHome();
   else { drawRoom(); alerts.receive(`${state.code}/${as || ""}`, state.messages, quiet, state.calm); quiet = false; }
@@ -445,6 +520,7 @@ function route() {
   $("top").hidden = !me;
   const reset = location.hash.match(/^#\/mot-de-passe\/([\w-]+)$/);
   if (reset) return drawReset(reset[1]);
+  if (me && invitation()) history.replaceState(null, "", invitation()[2] ? `#/salon/${invitation()[2]}` : "#/"); // invité et connecté : tout droit dans le salon
   const room = me && location.hash.match(/^#\/salon\/(\w+)(?:\/(-?\d+))?$/);
   $("sound").hidden = !room;
   setWorld();
@@ -452,10 +528,14 @@ function route() {
   clear();
   if (!me) return drawLogin();
   drawMe();
-  for (const link of document.querySelectorAll("nav a")) link.toggleAttribute("aria-current", link.hash === (location.hash.match(/^#\/(scores|regles)/)?.[0] || location.hash || "#/"));
+  drawBack();
+  $("pops").replaceChildren();
+  const section = location.hash.split("/")[1] || "";
+  if (section !== shownSection) { scrollTo(0, 0); shownSection = section; }
   const page = location.hash.match(/^#\/(scores|regles)(?:\/([\w-]+))?$/);
   if (page?.[1] === "scores") return drawScores(page[2]).catch(error => fail(error.message));
   if (page) return drawRules(page[2]);
+  if (location.hash === "#/admin" && me.admin) return drawAdmin().catch(error => fail(error.message));
   const profile = location.hash.match(/^#\/profil(?:\/(.+))?$/);
   if (profile && me.avatars) return drawProfile(profile[1]).catch(error => fail(error.message));
   as = room?.[2] || null;
@@ -471,5 +551,6 @@ async function start() {
 }
 
 alerts.setup(draw, draw);
+$("error").onclick = () => fail();
 addEventListener("hashchange", route);
 start();

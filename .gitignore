@@ -8,3 +8,5 @@ data/*.db
 data/*.db-*
 *.log
 data/imposteur-prive.yaml
+data/sauvegardes/
+data/reglages.cmd

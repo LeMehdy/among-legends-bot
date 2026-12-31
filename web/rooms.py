@@ -39,6 +39,14 @@ def action(action_id: str, label: str, *, kind="plain", note=None, confirm=None,
     return {"id": action_id, "label": label, "kind": kind, "note": note, "confirm": confirm, "fields": list(fields)}
 
 
+def remove_action(gone: list[tuple[int, str]]) -> dict[str, Any]:
+    return action("remove", "Retirer du salon", note="Il pourra revenir s'il reste une place.", fields=[field("who", "Un joueur est parti", gone, str(gone[0][0]))])
+
+
+def replay_action() -> dict[str, Any]:
+    return action("again", "Rejouer", kind="primary", note="Tout le monde reste dans le salon et les points repartent de zéro.")
+
+
 def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, Any]) -> dict[str, Any]:
     """Réponses nettoyées d'une action proposée au joueur. Ce qui n'est pas proposé est refusé."""
     found = next((item for item in offered if item["id"] == action_id), None)
@@ -68,6 +76,7 @@ class RoomGame(ABC):
     def __init__(self) -> None:
         self.messages: list[Message] = []
         self._next_message = 1
+        self.absent: set[int] = set()  # joueurs partis depuis un moment, tenu à jour par le site
         self.test = False  # partie de test d'un admin : joueurs simulés (identifiants négatifs), scores jamais enregistrés
 
     def tell(self, user_id: int, title: str, text: str, now: float) -> None:
@@ -87,6 +96,19 @@ class RoomGame(ABC):
 
     def load_messages(self, data: dict[str, Any]) -> None:
         self._next_message, self.messages = data["next"], [Message(**item) for item in data["items"]]
+
+    @property
+    @abstractmethod
+    def host(self) -> int:
+        """Joueur qui lance les manches."""
+
+    @abstractmethod
+    def people(self) -> list[int]:
+        """Joueurs du salon, dans l'ordre d'arrivée."""
+
+    @abstractmethod
+    def pass_host(self, user_id: int, now: float) -> None:
+        """Le site donne la main à ce joueur quand l'hôte est parti."""
 
     @abstractmethod
     def summary(self) -> dict[str, Any]:
@@ -175,6 +197,7 @@ class PartyGame(RoomGame):
     LABELS: dict[str, str]  # nom affiché de chaque phase
     WAIT: dict[str, int] = {}  # secondes par phase, après quoi tout le monde peut débloquer la partie
     SAVED: tuple[str, ...] = ()  # attributs propres au jeu, à garder après un redémarrage
+    KEPT: tuple[str, ...] = ()  # ceux qu'on garde en plus quand on rejoue : réglages, cartes déjà vues
     _SHARED = ("host_id", "players", "phase", "total", "number", "step_at", "stalled")
 
     def __init__(self, storage) -> None:
@@ -217,6 +240,17 @@ class PartyGame(RoomGame):
         return self._cancelled
 
     @property
+    def host(self):
+        return self.host_id
+
+    def people(self):
+        return [uid for uid, _ in self.players]
+
+    def pass_host(self, user_id, now):
+        self.host_id = user_id
+        self.tell(user_id, "👑 Tu es l'hôte", "L'hôte est parti : c'est à toi de lancer la suite.", now)
+
+    @property
     def _between_rounds(self) -> bool:
         return self.phase in ("lobby", "result")
 
@@ -248,6 +282,19 @@ class PartyGame(RoomGame):
     def _actions(self, user_id: int) -> list[dict[str, Any]]:
         """Actions proposées à ce joueur maintenant."""
 
+    def _awaited(self) -> list[int]:
+        """Joueurs que la phase en cours attend. S'ils sont tous partis, on peut continuer sans patienter."""
+        return []
+
+    def _host_actions(self, user_id: int) -> list[dict[str, Any]]:
+        """Ce que l'hôte peut faire dans tous les jeux : retirer un absent entre deux manches, et rejouer à la fin."""
+        if user_id != self.host_id:
+            return []
+        if self.phase == "over":
+            return [replay_action()]
+        gone = [(uid, name) for uid, name in self.players if uid in self.absent and uid != user_id]
+        return [remove_action(gone)] if gone and self._between_rounds else []
+
     async def act(self, user_id, name, action_id, data, now):
         values = check_action(self._actions(user_id), action_id, data)
         await getattr(self, "_do_" + action_id)(user_id, name, values, now)
@@ -256,7 +303,10 @@ class PartyGame(RoomGame):
         self.phase, self.step_at, self.stalled = phase, now, False
 
     def tick(self, now):
-        if self.stalled or self.phase not in self.WAIT or now - self.step_at < self.WAIT[self.phase]:
+        if self.stalled or self.phase not in self.WAIT:
+            return False
+        awaited = self._awaited()
+        if now - self.step_at < self.WAIT[self.phase] and not (awaited and self.absent.issuperset(awaited)):
             return False
         self.stalled = True
         return True
@@ -264,8 +314,26 @@ class PartyGame(RoomGame):
     async def _do_join(self, user_id, name, values, now):
         self.players.append([user_id, name])
 
-    async def _do_leave(self, user_id, name, values, now):
+    def _drop(self, user_id: int) -> None:
         self.players = [p for p in self.players if p[0] != user_id]
+
+    async def _do_remove(self, user_id, name, values, now):
+        self._drop(int(values["who"]))
+
+    async def _do_again(self, user_id, name, values, now):
+        """Retour au salon avec les joueurs encore là. Les points repartent de zéro."""
+        fresh = type(self)(self.storage)
+        for key in (*self._SHARED, *self.SAVED):
+            if key not in ("host_id", "players", *self.KEPT):
+                setattr(self, key, getattr(fresh, key))
+        self.players = [p for p in self.players if p[0] == user_id or p[0] not in self.absent]
+        self._step("lobby", now)
+        for uid in self.people():
+            if uid != user_id:
+                self.tell(uid, "🔁 On rejoue", f"{name} relance une partie. Reviens dans le salon.", now)
+
+    async def _do_leave(self, user_id, name, values, now):
+        self._drop(user_id)
         humans = [uid for uid, _ in self.players if uid > 0]
         self._cancelled = not humans
         if humans and user_id == self.host_id:

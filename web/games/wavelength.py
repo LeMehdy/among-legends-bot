@@ -43,6 +43,7 @@ class Wavelength(PartyGame):
     LABELS = {"lobby": "Lobby", "clue": "Indice", "dial": "Curseur", "bet": "Pari", "result": "Révélation", "over": "Terminé"}
     WAIT = {"clue": 150, "dial": 180, "bet": 60, "result": 60}
     SAVED = ("mode", "packs", "sides", "seats", "led", "turn", "psychic", "card", "swapped", "target", "clue", "value", "bet", "gains", "match", "played", "used", "holder")
+    KEPT = ("mode", "packs", "sides", "used")
 
     def __init__(self, storage) -> None:
         super().__init__(storage)
@@ -117,7 +118,7 @@ class Wavelength(PartyGame):
             return f"Les {TEAM_NAMES[1 - self.turn]} parient : la cible est-elle à gauche ou à droite du curseur ?"
         if self.phase == "result":
             return "Partie finie ! Une autre ?" if self._match_done else "La cible est dévoilée."
-        return "Partie terminée. Voici le classement final."
+        return "Partie terminée. Voici le classement final. L'hôte peut relancer une partie avec tout le monde."
 
     def _headline(self, user_id: int) -> str | None:
         if self.phase == "clue" and user_id == self.psychic:
@@ -198,7 +199,10 @@ class Wavelength(PartyGame):
             out.append(action("finish", "Terminer et voir le classement", confirm="Afficher le classement final et arrêter là ?"))
         if host and self.phase not in ("result", "over"):
             out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie et fermer le salon ?"))
-        return out
+        return out + self._host_actions(user_id)
+
+    def _awaited(self):
+        return {"clue": [self.psychic], "dial": [uid for uid in self.seats if self._moves(uid)], "bet": [uid for uid in self.seats if self.sides[uid] != self.turn]}.get(self.phase, [])
 
     # ── Déroulé ──────────────────────────────────────────────────────────
     async def _do_join(self, user_id, name, values, now):

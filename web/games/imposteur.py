@@ -73,6 +73,7 @@ class WordImpostor(PartyGame):
     MAX_PLAYERS, LABELS, WAIT = MAX_PLAYERS, LABELS, WAIT
     SAVED = ("themes", "turns", "saddoggo", "word", "other", "theme", "roles", "seats", "out", "columns", "queue", "clues", "suspects", "votes", "tally", "guess", "outcome",
              "points", "used", "news")
+    KEPT = ("themes", "turns", "saddoggo", "used")
 
     def __init__(self, storage):
         super().__init__(storage)
@@ -125,7 +126,7 @@ class WordImpostor(PartyGame):
         if self.phase == "result":
             return f"Manche {self.number} terminée. Un nouveau joueur peut entrer avant la suivante."
         if self.phase == "over":
-            return "Partie terminée. Voici le classement final."
+            return "Partie terminée. Voici le classement final. L'hôte peut relancer une partie avec tout le monde."
         lines = [self.news, f"Thème : {self.theme}." + (" Un SadDoggo se cache parmi vous." if self._holder(SADDOGGO) is not None and self._holder(SADDOGGO) not in self.out else "")]
         if self.phase == "clues":
             lines.append(f"C'est à {self._name(self.queue[0][0])} de donner un indice.")
@@ -216,7 +217,10 @@ class WordImpostor(PartyGame):
             out.append(action("finish", "Terminer la partie", confirm="Afficher le classement final et arrêter là ?"))
         if host and self.phase not in ("result", "over"):
             out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie et fermer le salon ?"))
-        return out
+        return out + self._host_actions(user_id)
+
+    def _awaited(self):
+        return {"clues": [self.queue[0][0]] if self.queue else [], "vote": [uid for uid in self._alive if uid not in self.votes], "guess": self.out[-1:]}.get(self.phase, [])
 
     # ── Déroulé ──────────────────────────────────────────────────────────
     async def _do_start(self, user_id, name, values, now):

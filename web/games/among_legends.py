@@ -13,7 +13,7 @@ import yaml
 from game.achievements import achievements_to_unlock, load_achievements
 from game.engine import DoubleFaceSwitch, DroidOrder, Game, GameConfig, GameError, Phase, ThiefUnmasked, dump_game, load_game, parse_config
 from game.texts import EmbedSpec, Texts, event_spec, role_dm_spec, side_options, spectator_reveal_spec, vote_options
-from web.rooms import ActionError, RoomGame, action, check_action, field
+from web.rooms import ActionError, RoomGame, action, check_action, field, remove_action, replay_action
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ INTROS = {
     Phase.IN_GAME: "Partie en cours. Garde cette page ouverte et ton casque sur les oreilles.",
     Phase.DEBATE: "Place au débat. Chacun déclare son objectif, puis on passe au vote.",
     Phase.VOTE: "Devine le rôle de chacun, et pense à déclarer ton objectif.",
-    Phase.RESULTS: "Partie terminée. Le verdict est tombé.",
+    Phase.RESULTS: "Partie terminée. Le verdict est tombé. L'hôte peut relancer une partie avec tout le monde.",
     Phase.CANCELLED: "Partie annulée.",
 }
 
@@ -98,6 +98,20 @@ class AmongLegends(RoomGame):
     @property
     def cancelled(self):
         return self.game.phase is Phase.CANCELLED
+
+    @property
+    def host(self):
+        return self.game.host_id
+
+    def people(self):
+        return [p.user_id for p in self.game.players]
+
+    def pass_host(self, user_id, now):
+        self.game.host_id = user_id
+        self.game.host_is_active()
+        # Pendant la partie LoL, le grand texte et la voix sont réservés aux ordres.
+        if self.game.phase is not Phase.IN_GAME:
+            self.tell(user_id, "👑 Tu es l'hôte", "L'hôte est parti : c'est à toi de lancer la suite.", now)
 
     # ── Écrans ───────────────────────────────────────────────────────────
     def _is_player(self, user_id: int) -> bool:
@@ -164,6 +178,8 @@ class AmongLegends(RoomGame):
         if phase is Phase.LOBBY:
             if host and len(game.players) == size:
                 out.append(action("draw", "Tirer les rôles", kind="primary"))
+            if gone := [(p.user_id, p.name) for p in game.players if host and p.user_id in self.absent and p.user_id != user_id]:
+                out.append(remove_action(gone))
             out.append(action("leave", "Quitter le salon"))
         elif phase is Phase.ROLES_ASSIGNED and host:
             out.append(action("start", "La partie LoL commence", kind="primary", note="Clique au début de la partie : les ordres sont minutés à partir de là."))
@@ -175,6 +191,8 @@ class AmongLegends(RoomGame):
             out += self._ending_actions(user_id, host)
         elif phase is Phase.RESULTS and not self.recorded:
             out.append(action("save_scores", "Enregistrer les scores", kind="primary", note="Les scores n'ont pas pu être enregistrés. Réessaie."))
+        elif phase is Phase.RESULTS and host:
+            out.append(replay_action())
         if phase not in (Phase.RESULTS, Phase.CANCELLED):
             if host:
                 out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie ? Personne ne marquera de points."))
@@ -271,6 +289,19 @@ class AmongLegends(RoomGame):
 
     async def _do_leave(self, user_id, name, values, now):
         self.game.leave(user_id)
+
+    async def _do_remove(self, user_id, name, values, now):
+        self.game.leave(int(values["who"]))
+
+    async def _do_again(self, user_id, name, values, now):
+        """Une nouvelle partie dans le même salon, avec les joueurs encore là."""
+        staying = [p for p in self.game.players if p.user_id == user_id or p.user_id not in self.absent]
+        self.game = Game(load_site_config(), user_id)
+        for p in staying:
+            self.game.join(p.user_id, p.name)
+        # Les rôles et les ordres de la partie d'avant ne doivent plus s'afficher.
+        self.messages, self.recorded, self.unlocked, self.later, self.last_nudge = [], False, [], [], 0.0
+        self._tell_all("🔁 On rejoue", f"{name} relance une partie. Reviens dans le salon.", now, {p.user_id for p in staying} - {user_id})
 
     async def _do_draw(self, user_id, name, values, now):
         self.game.assign_roles(random.Random())
@@ -460,7 +491,7 @@ class AmongLegends(RoomGame):
     async def score_page(cls, storage, user_id: int) -> dict[str, Any]:
         role = role_names()
         season = await storage.current_season(dt.datetime.now(dt.timezone.utc))
-        board = [{"name": e.name, "points": e.points, "games": e.games, "wins": e.wins, "me": e.user_id == user_id} for e in await storage.leaderboard(season.id, 50)]
+        board = [{"name": e.name, "points": e.points, "games": e.games, "wins": e.wins, "user_id": e.user_id, "me": e.user_id == user_id} for e in await storage.leaderboard(season.id, 50)]
         history = []
         for item in await storage.history(10):
             players = [{"name": name, "role": role(first, last), "points": points} for _, name, first, last, points in item.players]

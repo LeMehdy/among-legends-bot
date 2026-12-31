@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>DOGaming</title>
+<meta name="theme-color" content="#2b1052">
+<meta property="og:site_name" content="DOGaming">
+<meta property="og:title" content="Rejoins la meute sur DOGaming">
+<meta property="og:description" content="Among Legends, L'Imposteur, Ultimate Bravery et Wavelength, entre potes.">
+<meta property="og:image" content="{site}/static/art/partage.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/static/art/icon.png">
 <link rel="preload" href="/static/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/theme.css">
@@ -12,8 +18,15 @@
 <body>
 <header id="top" hidden>
   <a class="brand" href="#/"><img src="/static/art/logo.png" alt="DOGaming" width="1369" height="286"></a>
-  <nav aria-label="Pages"><a href="#/">Jouer</a><a href="#/scores">Scores</a><a href="#/regles">Règles</a></nav>
-  <a id="me"></a>
+  <nav aria-label="Pages">
+    <i id="mark" hidden></i>
+    <a href="#/"><img src="/static/art/nav-jouer.png" alt="" width="144" height="144"><span>Jouer</span></a>
+    <a href="#/scores"><img src="/static/art/nav-coupe.png" alt="" width="144" height="144"><span>Scores</span></a>
+    <a href="#/regles"><img src="/static/art/nav-regles.png" alt="" width="144" height="144"><span>Règles</span></a>
+    <a href="#/admin" id="admin-link" hidden><img src="/static/art/nav-cle.png" alt="" width="144" height="144"><span>Admin</span></a>
+    <a href="#/profil" id="me"></a>
+  </nav>
+  <a id="back" class="button" hidden></a>
 </header>
 <div id="sound" hidden>
   <p id="sound-state" role="status"></p>
@@ -34,6 +47,7 @@
 <p id="offline" role="alert" hidden>Connexion perdue. Nouvel essai en cours…</p>
 <p id="error" role="alert" hidden></p>
 <main id="main"></main>
+<div id="pops" aria-hidden="true"></div>
 <noscript>Ce site a besoin de JavaScript.</noscript>
 <script type="module" src="/static/app.js"></script>
 </body>

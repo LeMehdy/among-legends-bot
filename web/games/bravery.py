@@ -125,6 +125,7 @@ class UltimateBravery(PartyGame):
     LABELS = {"lobby": "Lobby", "draw": "Tirage", "playing": "En jeu", "declare": "Bilan", "result": "Résultats", "over": "Terminé"}
     WAIT = {"declare": 120, "result": 60}
     SAVED = ("wishes", "builds", "seats", "rerolls", "seen", "won", "declared", "points")
+    KEPT = ("wishes", "seen")
     data: dict[str, Any] | None = None  # champions et objets, partagés par tous les salons
     path: Path | None = None
 
@@ -175,7 +176,7 @@ class UltimateBravery(PartyGame):
                 "playing": "Jouez votre tirage jusqu'au bout. Revenez ici après la game.",
                 "declare": f"{'Victoire' if self.won else 'Défaite'} ! Dites si vous avez respecté votre tirage.",
                 "result": f"{'Victoire' if self.won else 'Défaite'} ! Changez de rôle ou de difficulté si vous voulez, puis relancez un tirage.",
-                "over": "Partie terminée. Voici le classement final."}[self.phase]
+                "over": "Partie terminée. Voici le classement final. L'hôte peut relancer une partie avec tout le monde."}[self.phase]
 
     def _headline(self, build) -> str | None:
         return f"{build['champion']['name']}, {ROLES[build['role']]}" if build else None
@@ -276,11 +277,14 @@ class UltimateBravery(PartyGame):
             out.append(action("finish", "Terminer la partie", confirm="Afficher le classement final et arrêter là ?"))
         if host and self.phase not in ("result", "over"):
             out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie et fermer le salon ?"))
-        return out
+        return out + self._host_actions(user_id)
 
     # ── Déroulé ──────────────────────────────────────────────────────────
-    async def _do_leave(self, user_id, name, values, now):
-        await super()._do_leave(user_id, name, values, now)
+    def _awaited(self):
+        return [uid for uid in self.seats if uid not in self.declared] if self.phase == "declare" else []
+
+    def _drop(self, user_id):
+        super()._drop(user_id)
         self.wishes.pop(user_id, None)
 
     async def _do_choose(self, user_id, name, values, now):

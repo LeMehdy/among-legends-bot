@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -23,6 +24,10 @@ STATIC = Path(__file__).parent / "static"
 COOKIE = "site_session"
 LIVE_PER_SECOND = 60  # gestes en direct acceptés par page
 IDLE_SECONDS = 24 * 3600  # un salon oublié disparaît
+ABSENT_SECONDS = 60  # au-delà, un joueur parti ne bloque plus les autres : l'hôte est remplacé
+AWAKE_SECONDS = 900  # le PC reste éveillé ce temps-là après le dernier joueur
+REACTIONS = ("ouaf", "rire", "snif", "grrr")  # images static/art/dog0-ouaf.png…
+REACTION_SECONDS = 0.7
 EMPTY_SECONDS = 180  # un salon où plus personne n'a la page ouverte disparaît
 REFRESH_SECONDS = 6 * 3600
 MAX_ROOMS_PER_HOST = 3
@@ -40,6 +45,7 @@ class Room:
     creator_id: int
     game: RoomGame
     touched_at: float
+    seen: dict[int, float] = field(default_factory=dict)  # dernière fois que chaque joueur avait la page ouverte
     empty_since: float | None = None  # pas gardé en base : le compte repart à zéro après un redémarrage
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -52,15 +58,18 @@ class Client:
     room: str | None  # None : page d'accueil
     viewer: int = 0  # joueur affiché : soi-même, ou un joueur simulé dans sa partie de test
     gestures: tuple[int, int] = (0, 0)  # seconde en cours, gestes reçus pendant cette seconde
+    reacted: float = 0.0
     outbox: dict | None = None  # dernier geste d'un autre joueur, pas encore envoyé
     sender: asyncio.Task | None = None
 
 
 class Site:
-    def __init__(self, storage: Storage, clock=time.time):
+    def __init__(self, storage: Storage, clock=time.time, keep_awake=lambda on: None):
         self.storage, self.accounts, self.clock = storage, Accounts(storage), clock
         self.rooms: dict[str, Room] = {}
         self.clients: set[Client] = set()
+        self.keep_awake, self._awake, self._busy_at = keep_awake, False, 0.0
+        self._reactions: set[asyncio.Task] = set()
         self._ticker: asyncio.Task | None = None
         self._refresher: asyncio.Task | None = None
 
@@ -91,6 +100,7 @@ class Site:
         await asyncio.gather(*tasks, return_exceptions=True)
         for client in list(self.clients):
             await client.ws.close(code=WSCloseCode.GOING_AWAY, message=b"Server shutdown")
+        self.keep_awake(False)
 
     async def _tick_forever(self) -> None:
         while True:
@@ -112,16 +122,38 @@ class Site:
 
     async def tick(self) -> None:
         now = self.clock()
+        if any(c.room in self.rooms for c in self.clients):
+            self._busy_at = now
+        if self._awake != (now - self._busy_at < AWAKE_SECONDS):
+            self._awake = not self._awake
+            self.keep_awake(self._awake)
         for room in list(self.rooms.values()):
             try:
                 async with room.lock:
                     room.empty_since = None if any(c.room == room.code for c in self.clients) else room.empty_since or now
                     if room.game.cancelled or now - room.touched_at > IDLE_SECONDS or (room.empty_since and now - room.empty_since >= EMPTY_SECONDS):
                         await self._remove(room)
-                    elif room.game.tick(now):
-                        await self._changed(room, now)
+                    else:
+                        moved = self._watch(room, now)
+                        if room.game.tick(now) or moved:
+                            await self._changed(room, now)
             except Exception:
                 LOGGER.exception("Salon %s : minuteur en échec", room.code)
+
+    def _watch(self, room: Room, now: float) -> bool:
+        """Repère les joueurs partis et remplace l'hôte s'il en fait partie. Renvoie True si quelque chose a changé."""
+        game, online = room.game, self._online(room)
+        room.seen.update(dict.fromkeys(online, now))
+        absent = {uid for uid in game.people() if uid > 0 and uid not in online and now - room.seen.setdefault(uid, now) >= ABSENT_SECONDS}
+        changed, game.absent = absent != game.absent, absent
+        heir = next((uid for uid in game.people() if uid in online), None)
+        if game.host in absent and heir is not None:
+            game.pass_host(heir, now)
+            return True
+        return changed
+
+    def _online(self, room: Room) -> set[int]:
+        return {c.account.id for c in self.clients if c.room == room.code}
 
     # ── Salons ───────────────────────────────────────────────────────────
     async def create_room(self, account: Account, game_id: str, test: bool = False) -> Room:
@@ -190,17 +222,17 @@ class Site:
             # Les salons à rejoindre d'abord, les parties finies en dernier.
             shown = sorted((r for r in self.rooms.values() if not r.game.cancelled and self.open_room(r.code, client.account)), key=lambda r: (r.game.finished, not r.game.summary()["open"], -r.touched_at))
             rooms = [{"code": r.code, "game": r.game.game_name, "test": r.game.test, **r.game.summary()} for r in shown]
-            return {"type": "home", "avatars": self.accounts.avatars, "rooms": rooms, "games": game_list()}
+            return {"type": "home", "avatars": self.accounts.avatars, "invite": self.accounts.invite, "rooms": rooms, "games": game_list()}
         room = self.open_room(client.room, client.account)
         if room is None:
             return {"type": "gone"}
-        online = {c.account.id for c in self.clients if c.room == room.code}
+        online = self._online(room)
         view = room.game.view(client.viewer, now)
         for player in view["players"]:
             player["online"] = player["id"] in online or player["id"] < 0
         if room.game.test:
             view["test"] = {"viewing": client.viewer, "actions": room.game.test_actions(client.viewer, now)}
-        return {"type": "room", "avatars": self.accounts.avatars, "code": room.code, "game": room.game.game_name, "game_id": room.game.game_id, "messages": room.game.inbox(client.viewer, now), **view}
+        return {"type": "room", "avatars": self.accounts.avatars, "invite": self.accounts.invite, "reactions": REACTIONS if client.viewer in room.game.people() else (), "code": room.code, "game": room.game.game_name, "game_id": room.game.game_id, "messages": room.game.inbox(client.viewer, now), **view}
 
     async def publish(self, room: Room) -> None:
         await asyncio.gather(*(self._send(c) for c in list(self.clients) if c.room in (None, room.code)))
@@ -248,12 +280,32 @@ class Site:
         account = await self.account(request)
         data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code(), "avatars": self.accounts.avatars, "games": game_list()}
         if account.admin:
-            data["players"] = await self.accounts.players()
+            data["players"], data["manage"] = await self.accounts.players(), True
         return web.json_response(data)
 
-    async def create_reset(self, request):
+    async def _only_admin(self, request) -> None:
         if not (await self.account(request)).admin:
-            raise ActionError("Seul l'admin peut créer un lien de secours.")
+            raise ActionError("Seul l'admin peut faire ça.")
+
+    async def renew_invite(self, request):
+        await self._only_admin(request)
+        await self.accounts.renew_invite()
+        await self._send_all()
+        return web.json_response({"invite": self.accounts.invite})
+
+    async def delete_account(self, request):
+        await self._only_admin(request)
+        gone = await self.accounts.delete((await body(request, "name"))["name"])
+        for client in [c for c in self.clients if c.account.id == gone]:
+            await client.ws.close(code=WSCloseCode.POLICY_VIOLATION)
+        await self._send_all()
+        return web.json_response({})
+
+    async def _send_all(self) -> None:
+        await asyncio.gather(*(self._send(client) for client in list(self.clients)))
+
+    async def create_reset(self, request):
+        await self._only_admin(request)
         data = await body(request, "name")
         return web.json_response({"token": await self.accounts.create_reset(data["name"])})
 
@@ -282,7 +334,9 @@ class Site:
     async def scores(self, request):
         """Classement et dernières parties d'un jeu."""
         account = await self.account(request)
-        return web.json_response(await GAMES.get(request.query.get("game"), GAMES["among-legends"]).score_page(self.storage, account.id))
+        page = await GAMES.get(request.query.get("game"), GAMES["among-legends"]).score_page(self.storage, account.id)
+        known = await self.accounts.ids()
+        return web.json_response({**page, "board": [row for row in page["board"] if row["user_id"] in known]})
 
     async def profile(self, request):
         """Profil d'un joueur, visible par tous les comptes."""
@@ -294,7 +348,7 @@ class Site:
     async def set_avatar(self, request):
         account = await self.account(request)
         await self.accounts.set_avatar(account, (await body(request)).get("avatar"))
-        await asyncio.gather(*(self._send(client) for client in list(self.clients)))
+        await self._send_all()
         return web.json_response({})
 
     async def websocket(self, request):
@@ -307,6 +361,7 @@ class Site:
         if room := self.open_room(client.room, account):
             client.viewer = self.viewer(room, account, request.query.get("as"))
         self.clients.add(client)
+        self._busy_at = self.clock()
         try:
             await self._announce(client)
             async for message in ws:  # la page n'envoie que des gestes en direct, tout le reste passe par l'API
@@ -330,6 +385,8 @@ class Site:
             data = json.loads(text)
         except ValueError:
             return
+        if isinstance(data, dict) and "react" in data:
+            return self._react(client, room, data["react"], now)
         shown = room.game.live(client.viewer, data.get("live"), now) if isinstance(data, dict) else None
         if shown is None:
             return
@@ -338,6 +395,24 @@ class Site:
                 other.outbox = {"type": "live", **shown}
                 if other.sender is None or other.sender.done():
                     other.sender = asyncio.create_task(self._flush(other))
+
+    def _react(self, client: Client, room: Room, kind: Any, now: float) -> None:
+        """Le chien d'un joueur surgit chez les autres. Rien n'est gardé."""
+        name = next((p["name"] for p in room.game.view(client.viewer, now)["players"] if p["id"] == client.viewer), None)
+        if kind not in REACTIONS or name is None or now - client.reacted < REACTION_SECONDS:
+            return
+        client.reacted = now
+        for other in self.clients:
+            if other.room == room.code and other is not client:
+                task = asyncio.create_task(self._pop(other, {"type": "reaction", "by": name, "kind": kind}))
+                self._reactions.add(task)
+                task.add_done_callback(self._reactions.discard)
+
+    async def _pop(self, client: Client, shown: dict) -> None:
+        try:
+            await asyncio.wait_for(client.ws.send_json(shown), 2)
+        except (ConnectionError, RuntimeError, asyncio.TimeoutError):
+            pass  # une réaction manquée n'est pas renvoyée
 
     async def _flush(self, client: Client) -> None:
         """Une page lente saute des étapes au lieu de prendre du retard."""
@@ -358,6 +433,7 @@ class Site:
             web.get("/", _page), web.get("/ws", self.websocket), web.get("/api/me", self.me), web.get("/api/scores", self.scores),
             web.get("/api/profile", self.profile), web.post("/api/avatar", self.set_avatar),
             web.post("/api/signup", self.signup), web.post("/api/login", self.login), web.post("/api/logout", self.logout),
+            web.post("/api/invite", self.renew_invite), web.post("/api/accounts/delete", self.delete_account),
             web.post("/api/resets", self.create_reset), web.post("/api/reset", self.use_reset),
             web.post("/api/rooms", self.post_room), web.post("/api/rooms/{code}/act", self.post_action), web.static("/static", STATIC)])
 
@@ -371,8 +447,11 @@ def game_list() -> list[dict[str, str]]:
     return [{"id": game.game_id, "name": game.game_name} for game in GAMES.values()]
 
 
-async def _page(_) -> web.FileResponse:
-    return web.FileResponse(STATIC / "index.html")
+async def _page(request: web.Request) -> web.Response:
+    # Discord demande une adresse complète pour l'image d'aperçu d'un lien.
+    host = request.host if re.fullmatch(r"[\w.\-]+(:\d+)?", request.host) else "localhost"
+    scheme = "https" if request.headers.get("X-Forwarded-Proto") == "https" else request.scheme
+    return web.Response(text=(STATIC / "index.html").read_text(encoding="utf-8").replace("{site}", f"{scheme}://{host}"), content_type="text/html")
 
 
 async def body(request: web.Request, *required: str) -> dict[str, Any]:

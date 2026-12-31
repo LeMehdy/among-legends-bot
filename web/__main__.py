@@ -6,29 +6,38 @@ import asyncio
 import getpass
 import logging
 import os
+import socket
+from pathlib import Path
 
 from aiohttp import web
 from dotenv import load_dotenv
 
 from game.storage import Storage
 from web.accounts import AccountError, Accounts
+from web.awake import keep_awake
+from web.backup import save_every_day
 from web.server import Site
 
 LOGGER = logging.getLogger("web")
+ALREADY_OPEN = 3  # code de sortie lu par DOGaming.cmd : inutile de réessayer
 
 
 async def run(host: str, port: int, db_path: str) -> None:
     async with await Storage.open(db_path) as storage:
-        site = Site(storage)
+        site = Site(storage, keep_awake=keep_awake)
         await site.start()
         runner = web.AppRunner(site.app(), access_log=None)
         await runner.setup()
         try:
-            await web.TCPSite(runner, host, port).start()
+            try:
+                await web.TCPSite(runner, host, port).start()
+            except OSError as error:
+                LOGGER.error("Le port %s est déjà pris : le site tourne sûrement dans une autre fenêtre. (%s)", port, error.strerror)
+                raise SystemExit(ALREADY_OPEN)
             site.start_ticker()
             LOGGER.info("Site ouvert sur http://localhost:%s", port)
             LOGGER.info("Code d'invitation pour s'inscrire : %s", await site.accounts.invite_code())
-            await asyncio.Event().wait()
+            await save_every_day(db_path, [Path(db_path).parent / "sauvegardes", *([Path(extra)] if (extra := os.environ.get("SITE_BACKUP_DIR", "").strip()) else [])])
         finally:
             await runner.cleanup()
 
@@ -66,6 +75,12 @@ def main() -> None:
     port = os.environ.get("SITE_PORT", "").strip() or "8080"
     if not port.isdigit():
         raise SystemExit("SITE_PORT doit être un nombre")
+    try:
+        socket.create_connection(("127.0.0.1", int(port)), 0.5).close()
+        LOGGER.error("Le site tourne déjà sur le port %s, dans une autre fenêtre.", port)  # vérifié avant de toucher à la base
+        raise SystemExit(ALREADY_OPEN)
+    except OSError:
+        pass  # personne ne répond : le port est libre
     try:
         # 127.0.0.1 : le site n'est visible que de ce PC, tant qu'on n'ouvre pas un tunnel.
         asyncio.run(run(os.environ.get("SITE_HOST", "").strip() or "127.0.0.1", int(port), db_path))

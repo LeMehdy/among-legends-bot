@@ -51,11 +51,16 @@ async def _new_password(password: str) -> tuple[bytes, bytes]:
     return salt, await asyncio.to_thread(_hash_password, password, salt)
 
 
+def _new_code() -> str:
+    return "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
+
+
 class Accounts:
     def __init__(self, storage: Storage):
         # Connexion partagée avec les scores : chaque écriture prend le même verrou.
         self._db, self._lock = storage._db, storage._lock
         self._failures: dict[str, list[float]] = {}
+        self.invite = ""  # code d'invitation, envoyé avec chaque état
         self.avatars: dict[str, int] = {}  # pseudo -> photo choisie ; gardé en mémoire car envoyé avec chaque état
 
     async def setup(self) -> None:
@@ -66,14 +71,22 @@ class Accounts:
             await self._db.execute("CREATE TABLE IF NOT EXISTS admins(account_id INTEGER PRIMARY KEY)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS resets(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL UNIQUE, expires_at REAL NOT NULL)")
             await self._db.execute("CREATE TABLE IF NOT EXISTS avatars(account_id INTEGER PRIMARY KEY, avatar INTEGER NOT NULL)")
-            code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
-            await self._db.execute("INSERT OR IGNORE INTO site_settings VALUES('invite_code',?)", (code,))
+            await self._db.execute("INSERT OR IGNORE INTO site_settings VALUES('invite_code',?)", (_new_code(),))
             await self._db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
             await self._db.commit()
+        self.invite = (await (await self._db.execute("SELECT value FROM site_settings WHERE key='invite_code'")).fetchone())[0]
         self.avatars = {row["name"]: row["avatar"] for row in await (await self._db.execute("SELECT name,avatar FROM avatars JOIN accounts ON id=account_id")).fetchall()}
 
     async def invite_code(self) -> str:
-        return (await (await self._db.execute("SELECT value FROM site_settings WHERE key='invite_code'")).fetchone())[0]
+        return self.invite
+
+    async def renew_invite(self) -> None:
+        """Nouveau code : l'ancien et les liens déjà envoyés ne marchent plus. Les comptes existants ne changent pas."""
+        code = _new_code()
+        async with self._lock:
+            await self._db.execute("UPDATE site_settings SET value=? WHERE key='invite_code'", (code,))
+            await self._db.commit()
+        self.invite = code
 
     async def make_admin(self, name: str) -> str:
         """Donne les droits d'admin. Appelé seulement depuis ce PC (python -m web --admin), jamais par le site."""
@@ -92,6 +105,21 @@ class Accounts:
     # ── Profils ──────────────────────────────────────────────────────────
     async def everyone(self) -> list[str]:
         return [row["name"] for row in await (await self._db.execute("SELECT name FROM accounts ORDER BY lookup")).fetchall()]
+
+    async def ids(self) -> set[int]:
+        return {row["id"] for row in await (await self._db.execute("SELECT id FROM accounts")).fetchall()}
+
+    async def delete(self, name: str) -> int:
+        """Supprime un compte pour toujours. Ses parties restent dans l'historique des autres, mais il quitte les classements."""
+        row = await self._find(name)
+        if row["admin"]:
+            raise AccountError("Le compte d'un admin ne se supprime pas depuis le site.")
+        async with self._lock:
+            for table, column in (("sessions", "account_id"), ("resets", "account_id"), ("avatars", "account_id"), ("accounts", "id")):
+                await self._db.execute(f"DELETE FROM {table} WHERE {column}=?", (row["id"],))
+            await self._db.commit()
+        self.avatars.pop(row["name"], None)
+        return row["id"]
 
     async def find(self, name: str) -> Account:
         row = await self._find(name)
