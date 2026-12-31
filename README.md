@@ -40,7 +40,7 @@ Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscri
 - **Thèmes de L'Imposteur** : une ligne par thème dans `config/imposteur.yaml`, avec des paires « mot / mot proche ». Les thèmes privés, comme les prénoms d'un groupe, vont dans `data/imposteur-prive.yaml`, qui n'est jamais envoyé sur GitHub.
 - **Cartes de Wavelength** : une ligne « gauche / droite » par carte dans `config/wavelength.yaml`.
 - **Classement à l'aveugle** : les vrais top 10, avec leur source et leur date, sont dans `config/tops.yaml` ; les questions d'avis dans `config/avis.yaml`.
-- **Tu me connais ?** : une ligne « question | quatre réponses » dans `config/connais.yaml`.
+- **Tu me connais ?** : une ligne « question | quatre réponses » dans `config/connais.yaml`. Les thèmes 18+, décochés par défaut, sont dans `config/connais-adultes.yaml`.
 - **Mots de Bomb Party** : `config/mots.txt.gz`, fabriqué par `scripts/build_words.py` depuis le dictionnaire de Grammalecte (MPL 2.0, voir `config/mots-LICENCE.txt`).
 - **Ultimate Bravery** : le site récupère tout seul les champions, objets et runes du dernier patch chez Riot et les garde dans `lol.json`, à côté de sa base. Sans Internet, il utilise la copie livrée dans `config/lol.json` ; `python -m web.games.lol_data` la met à jour. DOGaming n'est ni approuvé ni parrainé par Riot Games.
 - **Changer le style** : commence par `web/static/theme.css`. L'image d'un jeu est `web/static/art/<identifiant>.jpg`, sa phrase d'accueil est dans `web/static/games.js`.

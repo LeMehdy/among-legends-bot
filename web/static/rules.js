@@ -194,8 +194,9 @@ export const RULES = [{
   more: [["Pour que ce soit drôle", "Réponds franchement, même quand ça pique : c'est là que les potes te reconnaissent.\nPersonne ne voit les choix avant la fin.\nTon profil montre qui te connaît le mieux."]],
   points: [["Tu as deviné la réponse", 2], ["Tu es la seule personne à l'avoir devinée, quand au moins 3 joueurs devinent", 1]],
   questions: [
-    ["Aucune réponse ne me va ?", "Choisis la plus proche, ou touche « Changer de question ». C'est possible 2 fois à chaque tour."],
-    ["Mes réponses sont gardées ?", "Non. Le site garde la question et qui a trouvé, jamais ta réponse."],
+    ["Aucune réponse ne me va ?", "Choisis la plus proche, ou touche « Changer de question ». C'est possible 2 fois à chaque tour, et sans limite pour une question 18+."],
+    ["Mes réponses sont gardées ?", "Non. Le site garde la question et qui a trouvé, jamais ta réponse. Pour une question 18+, il ne garde même pas la question."],
+    ["C'est quoi, les thèmes 18+ ?", "Hot, Alcool et Drogues, pour taquiner entre adultes. Ils sont décochés au départ : l'hôte les ajoute si toute la table est d'accord, et tout le monde les voit affichés. Sur ces questions, la personne visée peut passer autant de fois qu'elle veut, sans perdre de points."],
     ["Quelqu'un ne répond plus ?", "Après 40 secondes, un bouton permet de continuer sans cette personne."],
     ["On peut arriver en cours de partie ?", "Oui, entre deux questions. Tu auras aussi une question sur toi."],
   ],

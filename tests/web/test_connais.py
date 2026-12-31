@@ -3,20 +3,21 @@ import json
 
 from tests.web.test_rooms_life import offered, table
 from tests.web.test_server import last, world  # noqa: F401
-from web.games.connais import ALONE, CHANGES, FOUND, load_questions
+from web.games.connais import ALONE, CHANGES, FOUND, load_adult, load_questions
 
 
 def test_questions_are_complete():
-    items = [item for lines in load_questions().values() for item in lines]
+    assert not load_questions().keys() & load_adult().keys()
+    items = [item for lines in [*load_questions().values(), *load_adult().values()] for item in lines]
     assert len(items) >= 100 and len({item[0] for item in items}) == len(items)
     for item in items:
         assert len(set(item)) == 5 and "{nom}" in item[0], item[0]
         assert not any("{nom}" in answer for answer in item[1:])
 
 
-async def start(world, names=("Nox", "Kiwi", "Ami", "Zed"), laps="1"):
+async def start(world, names=("Nox", "Kiwi", "Ami", "Zed"), laps="1", adult=()):
     room, people, pages, clock = await table(world, "connais", names)
-    assert (await people[0].post(f"/api/rooms/{room.code}/act", action="start", data={"laps": laps, "packs": ["À table"]}))[0] == 200
+    assert (await people[0].post(f"/api/rooms/{room.code}/act", action="start", data={"laps": laps, "packs": ["À table"], "adult": list(adult)}))[0] == 200
     return room, dict(zip(room.game.people(), people)), pages, clock
 
 
@@ -101,3 +102,42 @@ async def test_late_player_is_asked_too_and_state_survives(world):
     assert copy.queue == game.queue and copy.picks == game.picks and copy.view(1, 0)["quiz"] == game.view(1, 0)["quiz"]
     assert await act(room, late, "leave") == 200
     assert game.size == 4 and late not in game.queue
+
+
+async def test_adult_themes_are_opt_in_shown_to_all_and_skippable(world):
+    room, people, *_ = await start(world)
+    game = room.game
+    assert not game.adult and "18+" not in game.view(1, 0)["intro"]
+    room, people, pages, _ = await table(world, "connais", ("Lou", "Sam", "Jo"))
+    game, host = room.game, room.game.host
+    form = {f["name"]: f for f in offered(room, host)["start"]["fields"]}
+    assert form["adult"]["value"] == [] and not set(load_adult()) & {key for key, _ in form["packs"]["options"]}
+    assert await act(room, people[0], "start", laps="3", packs=["Argent"], adult=["Hot"]) == 200
+    people = dict(zip(game.people(), people))
+    spicy = {item[0]: item for item in load_adult()["Hot"]}
+    outsider = 999
+    for uid in (*game.people(), outsider):
+        assert "Hot" in game.view(uid, 0)["intro"]
+    assert all("Hot" in game.inbox(uid, 0)[0]["text"] for uid in game.people())
+    while not game.spicy:
+        for player in people.values():
+            await act(room, player, "pick", choice="0")
+        assert await act(room, people[game.host], "next") == 200
+    subject = game.subject
+    text = next(iter(spicy))
+    for _ in range(CHANGES + 3):
+        game.question, game.spicy, game.changes = spicy[text], True, CHANGES
+        assert await act(room, people[subject], "change") == 200
+    assert game.subject == subject
+    game.question, game.spicy = spicy[text], True
+    for player in people.values():
+        await act(room, player, "pick", choice="0")
+    page = await (await people[subject].client.get("/api/scores?game=connais")).json()
+    assert page["history"][0]["title"] == f"Une question 18+ sur {game._name(subject)}"
+
+
+async def test_a_room_saved_before_an_update_still_loads(world):
+    room, *_ = await start(world)
+    old = {key: value for key, value in room.game.dump().items() if key not in ("adult", "spicy")}
+    copy = type(room.game).load(json.loads(json.dumps(old)), room.game.storage)
+    assert copy.adult == [] and copy.queue == room.game.queue

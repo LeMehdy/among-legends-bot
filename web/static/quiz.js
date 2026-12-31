@@ -7,7 +7,7 @@ export function createQuiz(send) {
 
   function build(dog) {
     chosen = data.picked; shownResult = false;
-    const count = el("span", { class: "tag" }, `${data.number} sur ${data.size}`), status = el("p", { class: "bubble", role: "status" });
+    const count = el("span", { class: "tag" }, `${data.number} sur ${data.size}${data.adult ? ", 18+" : ""}`), status = el("p", { class: "bubble", role: "status" });
     const buttons = data.options.map((text, i) => {
       const heads = el("div", { class: "sitting" }), button = el("button", { type: "button", onclick: () => pick(i) }, el("b", {}, "ABCD"[i]), el("span", {}, text));
       return { button, heads, item: el("li", { class: `o${i}` }, button, heads) };

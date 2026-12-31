@@ -27,7 +27,7 @@ class Message:
 
 
 def field(name: str, label: str, options=None, value=None, *, multiple=False, **extra) -> dict[str, Any]:
-    """Champ d'une action : une liste si `options` est donné ([(valeur, libellé)]), des cases à cocher avec `multiple`, un texte sinon."""
+    """Champ d'une action : une liste si `options` est donné ([(valeur, libellé)]), des cases à cocher avec `multiple` (au moins une, sauf avec `optional`), un texte sinon."""
     data = {"name": name, "label": label, "type": "text" if options is None else "checks" if multiple else "select", "value": value, **extra}
     if options is not None:
         data["options"] = [[str(key), text] for key, text in options]
@@ -57,6 +57,9 @@ def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, 
         value = data.get(item["name"])
         if item["type"] == "checks":
             known = [key for key, _ in item["options"]]
+            if value in (None, []) and item.get("optional"):
+                values[item["name"]] = []
+                continue
             if not isinstance(value, list) or not value or any(choice not in known for choice in value):
                 raise ActionError(f"Coche au moins une case : {item['label']}")
             values[item["name"]] = [key for key in known if key in value]
@@ -230,6 +233,8 @@ class PartyGame(RoomGame):
     def load(cls, data, storage):
         room = cls(storage)
         for key in (*cls._SHARED, *cls.SAVED):
+            if key not in data:
+                continue  # salon enregistré avant une mise à jour du jeu
             value = data[key]
             # JSON transforme les identifiants de joueurs en textes.
             setattr(room, key, {int(k): v for k, v in value.items()} if isinstance(value, dict) else value)

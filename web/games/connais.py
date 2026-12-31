@@ -11,17 +11,22 @@ import yaml
 from web.rooms import ActionError, PartyGame, action, check_action, field
 
 LOGGER = logging.getLogger(__name__)
-QUESTIONS = Path(__file__).resolve().parents[2] / "config" / "connais.yaml"
+CONFIG = Path(__file__).resolve().parents[2] / "config"
 FOUND, ALONE = 2, 1  # points d'une bonne réponse, et bonus quand on est seul à l'avoir trouvée
 ALONE_FROM = 3  # nombre de joueurs qui devinent à partir duquel le bonus existe
 LAPS = {"1": "1 question chacun", "2": "2 questions chacun", "3": "3 questions chacun"}
 CHANGES = 2  # questions qu'un joueur peut refuser à son tour
 
 
-def load_questions() -> dict[str, list[list[str]]]:
+def load_questions(file: str = "connais.yaml") -> dict[str, list[list[str]]]:
     """Par catégorie : [question, réponse, réponse, réponse, réponse]."""
-    raw = yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))
+    raw = yaml.safe_load((CONFIG / file).read_text(encoding="utf-8"))
     return {name: [[part.strip() for part in line.split("|")] for line in lines] for name, lines in raw.items()}
+
+
+def load_adult() -> dict[str, list[list[str]]]:
+    """Thèmes 18+, jamais cochés d'avance."""
+    return load_questions("connais-adultes.yaml")
 
 
 class KnowMe(PartyGame):
@@ -30,12 +35,14 @@ class KnowMe(PartyGame):
     MAX_PLAYERS = 10
     LABELS = {"lobby": "Lobby", "ask": "Question", "result": "Réponse", "over": "Terminé"}
     WAIT = {"ask": 40, "result": 25}
-    SAVED = ("packs", "laps", "queue", "size", "asked", "subject", "question", "picks", "gains", "found", "changes", "used")
-    KEPT = ("packs", "laps", "used")
+    SAVED = ("packs", "adult", "spicy", "laps", "queue", "size", "asked", "subject", "question", "picks", "gains", "found", "changes", "used")
+    KEPT = ("packs", "adult", "laps", "used")
 
     def __init__(self, storage) -> None:
         super().__init__(storage)
         self.packs, self.laps = list(load_questions()), "2"
+        self.adult: list[str] = []  # thèmes 18+ choisis par l'hôte
+        self.spicy = False  # la question en cours est 18+
         self.queue: list[int] = []  # joueurs dont ce sera le tour
         self.size, self.asked = 0, 0  # questions de la partie, et numéro de celle en cours
         self.subject = 0
@@ -64,6 +71,11 @@ class KnowMe(PartyGame):
         return view
 
     def _intro(self, user_id: int) -> str:
+        if self.phase != "over" and self.adult and self.number:
+            return f"{self._step_intro(user_id)} Thèmes 18+ dans cette partie : {', '.join(self.adult)}."
+        return self._step_intro(user_id)
+
+    def _step_intro(self, user_id: int) -> str:
         if self.phase == "lobby":
             return "Une question tombe sur l'un de vous, qui répond en secret. Les autres devinent sa réponse."
         if self.phase == "ask":
@@ -86,7 +98,7 @@ class KnowMe(PartyGame):
         if self.phase in ("lobby", "over"):
             return None
         name = self._name(self.subject)
-        data = {"number": self.asked, "size": self.size, "subject": name, "mine": user_id == self.subject, "question": self.question[0].replace("{nom}", name), "options": self.question[1:], "picked": self.picks.get(user_id), "can": self.phase == "ask" and self._joined(user_id),
+        data = {"number": self.asked, "size": self.size, "subject": name, "mine": user_id == self.subject, "adult": self.spicy, "question": self.question[0].replace("{nom}", name), "options": self.question[1:], "picked": self.picks.get(user_id), "can": self.phase == "ask" and self._joined(user_id),
                 "done": len(self.picks), "waiting": [self._name(uid) for uid in self._awaited()], "result": None}
         if self.phase == "result":
             answer = self.picks[self.subject]
@@ -105,11 +117,12 @@ class KnowMe(PartyGame):
             packs = load_questions()
             out.append(action("start", "C'est parti", kind="primary", note="Il faut au moins 2 joueurs. À partir de 4, c'est encore plus drôle." if len(self.players) < 2 else None, fields=[
                 field("laps", "Combien de questions ?", list(LAPS.items()), self.laps),
-                field("packs", "Quels sujets ?", [(name, name) for name in packs], [name for name in self.packs if name in packs], multiple=True)]))
+                field("packs", "Quels sujets ?", [(name, name) for name in packs], [name for name in self.packs if name in packs], multiple=True),
+                field("adult", "Thèmes 18+, seulement si toute la table est d'accord", [(name, name) for name in load_adult()], [name for name in self.adult if name in load_adult()], multiple=True, optional=True)]))
         if self.phase == "ask":
             out.append(action("pick", "Répondre", fields=[field("choice", "Réponse", [(i, text) for i, text in enumerate(self.question[1:])], look="quiz")]))
-            if user_id == self.subject and self.changes < CHANGES:
-                out.append(action("change", "Changer de question", note="Aucune réponse ne te va ? Tout le monde recommence avec une autre."))
+            if user_id == self.subject and (self.spicy or self.changes < CHANGES):  # une question 18+ se passe autant qu'on veut
+                out.append(action("change", "Passer cette question" if self.spicy else "Changer de question", note="Sans te justifier, et sans perdre de points." if self.spicy else "Aucune réponse ne te va ? Tout le monde recommence avec une autre."))
             if self.stalled and user_id not in self._awaited():
                 late = self._awaited()
                 out.append(action("skip", f"Passer le tour de {self._name(self.subject)}" if self.subject in late else f"Continuer sans {' et '.join(self._name(uid) for uid in late)}"))
@@ -133,12 +146,12 @@ class KnowMe(PartyGame):
     async def _do_start(self, user_id, name, values, now):
         if len(self.players) < 2:
             raise ActionError("Il faut au moins 2 joueurs. Invite un pote !")
-        self.packs, self.laps = values["packs"], values["laps"]
+        self.packs, self.laps, self.adult = values["packs"], values["laps"], values["adult"]
         order = random.sample(self.people(), len(self.players))
         self.queue = order * int(self.laps)
         self.size, self.asked, self.number = len(self.queue), 0, 1
         for uid in order:
-            self.tell(uid, "❓ La partie commence", "La première question est sur le site.", now)
+            self.tell(uid, "❓ La partie commence", f"La première question est sur le site.{f' Thèmes 18+ choisis : {chosen}.' if (chosen := ', '.join(self.adult)) else ''}", now)
         self._ask(now)
 
     async def _do_next(self, user_id, name, values, now):
@@ -153,15 +166,16 @@ class KnowMe(PartyGame):
 
     def _draw(self, now: float) -> None:
         """Une question pas encore posée dans ce salon, sinon la plus ancienne."""
-        known = {item[0]: item for name, items in load_questions().items() if name in self.packs for item in items}
+        adult = {item[0]: item for name, items in load_adult().items() if name in self.adult for item in items}
+        known = {item[0]: item for name, items in load_questions().items() if name in self.packs for item in items} | adult
         fresh = [text for text in known if text not in self.used]
         text = random.choice(fresh) if fresh else min(known, key=self.used.index)
         self.used = [*(old for old in self.used if old != text), text]
-        self.question, self.picks, self.gains = known[text], {}, {}
+        self.question, self.picks, self.gains, self.spicy = known[text], {}, {}, text in adult
         self._step("ask", now)
 
     async def _do_change(self, user_id, name, values, now):
-        self.changes += 1
+        self.changes += not self.spicy
         self._draw(now)
 
     async def _do_pick(self, user_id, name, values, now):
@@ -194,7 +208,7 @@ class KnowMe(PartyGame):
         if not self.test:
             try:
                 async with self.storage._lock:
-                    row = await self.storage._db.execute("INSERT INTO connais_questions(played_at,subject_id,subject,question) VALUES(?,?,?,?)", (now, self.subject, self._name(self.subject), self.question[0]))
+                    row = await self.storage._db.execute("INSERT INTO connais_questions(played_at,subject_id,subject,question) VALUES(?,?,?,?)", (now, self.subject, self._name(self.subject), "Une question 18+ sur {nom}" if self.spicy else self.question[0]))  # les scores sont visibles par tout le site
                     await self.storage._db.executemany("INSERT INTO connais_guesses VALUES(?,?,?,?,?)", [(row.lastrowid, uid, self._name(uid), uid in right, self.gains.get(uid, 0)) for uid in guessers])
                     await self.storage._db.commit()
             except Exception:
