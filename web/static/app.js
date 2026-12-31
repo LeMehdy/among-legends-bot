@@ -137,7 +137,7 @@ function drawHome() {
     drawBest().catch(() => {}); // le podium est un plus : l'accueil marche sans lui
   }
   const open = game => run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id })).code}`; });
-  zone("tests", me.admin ? state.games : null, games => games && [el("h3", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
+  if (me.admin) zone("tests", state.games, games => [el("h3", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
     el("div", { class: "row" }, games.map(game => el("button", { class: "small", onclick: run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id, test: true })).code}`; }) }, `Tester ${game.name}`)))]);
   $("open").hidden = !state.rooms.length;
   zone("rooms", [state.rooms, state.games], ([rooms, games]) => rooms.map(room => { const dog = dogs(room.players), id = games.find(game => game.name === room.game)?.id; return el("article", { class: "room", "data-world": id },
