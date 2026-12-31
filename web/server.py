@@ -62,6 +62,8 @@ class Site:
         async with self.storage._lock:
             await self.storage._db.execute("CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, creator_id INTEGER NOT NULL, game_id TEXT NOT NULL, touched_at REAL NOT NULL, data TEXT NOT NULL)")
             await self.storage._db.commit()
+        for game in GAMES.values():
+            await game.setup(self.storage)
         for row in await (await self.storage._db.execute("SELECT * FROM rooms")).fetchall():
             try:
                 game = GAMES[row["game_id"]].load(json.loads(row["data"]), self.storage)
@@ -167,7 +169,7 @@ class Site:
             # Les salons à rejoindre d'abord, les parties finies en dernier.
             shown = sorted((r for r in self.rooms.values() if not r.game.cancelled and self.open_room(r.code, client.account)), key=lambda r: (r.game.finished, not r.game.summary()["open"], -r.touched_at))
             rooms = [{"code": r.code, "game": r.game.game_name, "test": r.game.test, **r.game.summary()} for r in shown]
-            return {"type": "home", "avatars": self.accounts.avatars, "rooms": rooms, "games": [{"id": g.game_id, "name": g.game_name} for g in GAMES.values()]}
+            return {"type": "home", "avatars": self.accounts.avatars, "rooms": rooms, "games": game_list()}
         room = self.open_room(client.room, client.account)
         if room is None:
             return {"type": "gone"}
@@ -177,7 +179,7 @@ class Site:
             player["online"] = player["id"] in online or player["id"] < 0
         if room.game.test:
             view["test"] = {"viewing": client.viewer, "actions": room.game.test_actions(client.viewer, now)}
-        return {"type": "room", "avatars": self.accounts.avatars, "code": room.code, "game": room.game.game_name, "messages": room.game.inbox(client.viewer, now), **view}
+        return {"type": "room", "avatars": self.accounts.avatars, "code": room.code, "game": room.game.game_name, "game_id": room.game.game_id, "messages": room.game.inbox(client.viewer, now), **view}
 
     async def publish(self, room: Room) -> None:
         await asyncio.gather(*(self._send(c) for c in list(self.clients) if c.room in (None, room.code)))
@@ -223,7 +225,7 @@ class Site:
 
     async def me(self, request):
         account = await self.account(request)
-        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code(), "avatars": self.accounts.avatars}
+        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code(), "avatars": self.accounts.avatars, "games": game_list()}
         if account.admin:
             data["players"] = await self.accounts.players()
         return web.json_response(data)
@@ -257,16 +259,16 @@ class Site:
         return web.json_response({})
 
     async def scores(self, request):
-        """Classement et dernières parties. Une seule famille de scores tant qu'il n'y a qu'un jeu."""
+        """Classement et dernières parties d'un jeu."""
         account = await self.account(request)
-        return web.json_response(await GAMES["among-legends"].score_page(self.storage, account.id))
+        return web.json_response(await GAMES.get(request.query.get("game"), GAMES["among-legends"]).score_page(self.storage, account.id))
 
     async def profile(self, request):
         """Profil d'un joueur, visible par tous les comptes."""
         account = await self.account(request)
         shown = await self.accounts.find(request.query.get("name") or account.name)
-        page = await GAMES["among-legends"].player_page(self.storage, shown.id)
-        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), **page})
+        pages = [await game.player_page(self.storage, shown.id) for game in GAMES.values()]
+        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "pages": pages})
 
     async def set_avatar(self, request):
         account = await self.account(request)
@@ -311,6 +313,10 @@ class Site:
             await self.stop()
         app.on_shutdown.append(shutdown)
         return app
+
+
+def game_list() -> list[dict[str, str]]:
+    return [{"id": game.game_id, "name": game.game_name} for game in GAMES.values()]
 
 
 async def _page(_) -> web.FileResponse:

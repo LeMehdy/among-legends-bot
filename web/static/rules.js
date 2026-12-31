@@ -1,6 +1,6 @@
-// Page des règles. Les nombres viennent de config/roles.yaml ; un test vérifie les rôles et les délais.
+// Page des règles. Les nombres d'Among Legends viennent de config/roles.yaml ; un test vérifie les rôles et les délais.
 export const RULES = [{
-  name: "Among Legends",
+  id: "among-legends", name: "Among Legends", title: "Les règles d'Among Legends",
   pitch: "Vous lancez une game de LoL à cinq, dans la même équipe. Chacun a un rôle secret et une mission à remplir pendant la partie. L'un de vous est l'Imposteur : il veut vous faire perdre. À la fin, tout le monde vote pour deviner les rôles.",
   steps: [
     ["Remplissez le salon", "Un joueur ouvre un salon, les quatre autres le rejoignent. Celui qui l'ouvre est l'hôte : c'est lui qui fait avancer la partie. Active la voix et teste le son avant de continuer."],
@@ -41,5 +41,37 @@ export const RULES = [{
     ["Un joueur est parti avant le vote ?", "L'hôte peut afficher les résultats quand même. Le joueur absent ne gagne rien pour ses votes, ni pour une mission qu'il n'a pas déclarée."],
     ["L'hôte ne répond plus ?", "Deux autres joueurs cliquent sur « Remplacer l'hôte ». Le premier à avoir cliqué prend sa place."],
     ["Je n'entends rien ?", "Clique sur « Tester le son » dans le salon. Si tu recharges la page, clique une fois dessus pour rallumer le son."],
+  ],
+}, {
+  id: "imposteur", name: "L'Imposteur", title: "Les règles de L'Imposteur",
+  pitch: "Toute la meute reçoit le même mot secret, sauf l'imposteur, qui a un mot très proche. Le piège : rien ne lui dit qu'il est l'imposteur. Ça se joue de 3 à 6, directement sur le site, en vocal ou dans la même pièce.",
+  steps: [
+    ["Remplissez le salon", "Un joueur ouvre un salon, les autres le rejoignent. L'hôte coche autant de thèmes qu'il veut, choisit s'il y a un SadDoggo, puis lance la manche."],
+    ["Regardez votre mot", "Il s'affiche en grand sur ta page. Ne le montre à personne, et ne le dis pas à voix haute."],
+    ["Donnez un indice", "Chacun son tour, écris un seul mot sur le site. Assez précis pour que la meute te reconnaisse, assez vague pour ne pas donner le mot. Tous les indices restent affichés."],
+    ["Doutez de vous", "Si les indices des autres ne collent pas avec ton mot, l'imposteur, c'est peut-être toi. Dans ce cas, fais semblant d'être des leurs."],
+    ["Votez", "Débattez, puis votez. Le joueur qui a le plus de voix est éliminé, et le site annonce ce qu'il était. S'il reste un infiltré, on repart pour un tour d'indices."],
+    ["Enchaînez", "Les mots sont révélés à la fin de la manche. Les points s'additionnent jusqu'à ce que l'hôte termine la partie. Un joueur peut entrer ou sortir entre deux manches."],
+  ],
+  rolesIntro: "Il y a un seul imposteur. Le SadDoggo est une option de l'hôte, à partir de 4 joueurs.",
+  roles: [
+    { dog: 4, name: "La meute", text: "Vous avez tous le même mot. Trouvez qui n'est pas des vôtres. La meute gagne quand l'imposteur et le SadDoggo sont éliminés.", points: "2 points chacun, même pour ceux qui ont été éliminés." },
+    { dog: 11, name: "L'imposteur", text: "Tu as un mot proche, par exemple Chat au lieu de Chien, et personne ne te prévient. Comprends-le avant les autres, puis cache-toi. Tu gagnes si tu es encore là quand il ne reste qu'un joueur de la meute.", points: "3 points si tu survis." },
+    { dog: 12, name: "Le SadDoggo", text: "Tu n'as aucun mot, et tu le sais. Écoute les indices, invente les tiens et devine le mot de la meute. Tu ne parles jamais en premier. Si tu es éliminé, tu as un essai pour donner le mot.", points: "3 points si tu survis ou si tu devines le mot." },
+  ],
+  more: [
+    ["En cas d'égalité", "Les joueurs à égalité donnent un indice de plus, puis vous votez à nouveau, seulement parmi eux. Si c'est encore l'égalité, personne n'est éliminé et un nouveau tour commence."],
+    ["Quand la manche s'arrête", "La meute gagne dès qu'il n'y a plus d'infiltré. Les infiltrés gagnent dès qu'il ne reste qu'un joueur de la meute, ensemble s'ils sont encore deux. Si le SadDoggo devine le mot, il gagne seul et la manche s'arrête."],
+  ],
+  points: [
+    ["Tu es dans la meute et elle gagne", 2],
+    ["Tu es l'imposteur et tu survis", 3],
+    ["Tu es le SadDoggo et tu survis, ou tu devines le mot", 3],
+  ],
+  questions: [
+    ["Pourquoi le site refuse mon indice ?", "Il faut un seul mot, qui n'a pas déjà été donné et qui ne contient pas ton mot secret."],
+    ["Quelqu'un ne joue pas son tour ?", "Après une minute, tout le monde peut passer son tour. Pour le vote, c'est après deux minutes."],
+    ["Et si je suis éliminé ?", "Tu suis la fin de la manche sans donner d'indice ni voter. Garde ton mot pour toi : la manche continue."],
+    ["Le même mot peut-il revenir ?", "Pas avant longtemps. Le site se souvient des mots déjà joués et les évite tant que les thèmes cochés en ont d'autres."],
   ],
 }];

@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis;
 const FRESH = 180; // secondes : au-delà, un message manqué n'est plus lu tout haut
-let armed = false, hidden = false, talking = false,  audio = null, current = null, voices = [], latest = null, onHide = () => {};
+let armed = false, hidden = false, talking = false,  audio = null, current = null, voices = [], latest = null, calm = false, onHide = () => {};
 let prefs = {}, heard = {};
 try { prefs = JSON.parse(localStorage.alerts || "{}"); heard = JSON.parse(sessionStorage.heard || "{}"); } catch { /* stockage bloqué */ }
 const keep = () => { try { localStorage.alerts = JSON.stringify(prefs); sessionStorage.heard = JSON.stringify(heard); } catch { /* idem */ } };
@@ -79,15 +79,17 @@ function ready() {
 }
 
 // Messages du salon, du plus récent au plus ancien. Chacun n'est annoncé qu'une fois, même après une coupure.
-export function receive(room, messages, quiet = false) {
+export function receive(room, messages, quiet = false, optional = false) {
+  // Voix facultative : le jeu se suit à l'écran, le bloc du son reste discret.
+  if (optional !== calm) { calm = optional; if (!armed && calm) say("La voix est facultative ici : elle te prévient quand c'est à toi de jouer."); }
   latest = messages[0] || null;
   $("replay").hidden = !armed || !latest;
   // Son déjà activé avant le rechargement, et un clic a eu lieu depuis : on le rallume tout seul.
   if (!armed && prefs.armed && touched()) arm("Son rallumé.");
-  $("sound").classList.toggle("off", !armed);
+  $("sound").classList.toggle("off", !armed && !calm);
   const fresh = messages.filter(m => m.id > (heard[room] || 0) && m.age < FRESH).reverse();
   if (!armed) {
-    if (fresh.length) say("Le son est coupé et un message t'attend. Active la voix pour l'entendre.");
+    if (fresh.length && !calm) say("Le son est coupé et un message t'attend. Active la voix pour l'entendre.");
     return;
   }
   if (messages.length) { heard[room] = messages[0].id; keep(); }

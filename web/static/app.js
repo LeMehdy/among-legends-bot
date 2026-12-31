@@ -69,9 +69,13 @@ function zone(id, data, draw) {
   const typed = new Map([...node.querySelectorAll("form[data-id]")].map(form => [form.dataset.id, new FormData(form)]));
   drawn[id] = key;
   node.replaceChildren(...[draw(data)].flat(Infinity).filter(Boolean));
-  for (const form of node.querySelectorAll("form[data-id]"))
-    for (const [name, value] of typed.get(form.dataset.id) || [])
-      if (value && form.elements[name]) form.elements[name].value = value;
+  for (const form of node.querySelectorAll("form[data-id]")) {
+    const before = typed.get(form.dataset.id);
+    if (!before) continue;
+    for (const box of form.querySelectorAll("[type=checkbox]")) box.checked = before.getAll(box.name).includes(box.value);
+    for (const [name, value] of before)
+      if (value && form.elements[name] && !form.querySelector(`[type=checkbox][name="${name}"]`)) form.elements[name].value = value;
+  }
 }
 
 // ── Connexion ────────────────────────────────────────────────────────────
@@ -146,11 +150,12 @@ function drawHome() {
     el("article", { class: "panel next" }, el("h3", {}, "Le prochain jeu arrive"), el("p", {}, "La caniche garde la place au chaud."), el("img", { src: "/static/art/dog3.png", alt: "" }))]);
 }
 
+// Les scores viennent d'Among Legends, le jeu servi par défaut.
 async function drawBest() {
   const { board } = await api("/api/scores");
   if (!board.length || !$("best")) return;
   const top = board.slice(0, 3), dog = dogs(top.map(row => row.name));
-  $("best").replaceChildren(el("h2", {}, "Les meilleurs de la meute"), el("ol", { class: "podium" }, top.map((row, i) => {
+  $("best").replaceChildren(el("h2", {}, "Les meilleurs sur Among Legends"), el("ol", { class: "podium" }, top.map((row, i) => {
     const picture = dog(row.name); picture.className = "";
     return el("li", { class: `p${i + 1}` }, picture, el("div", {}, el("strong", {}, `${i + 1}. ${row.name}`), `${row.points} point${Math.abs(row.points) > 1 ? "s" : ""}`));
   })));
@@ -161,19 +166,28 @@ function drawRoom() {
   if (!$("room-head")) {
     const order = el("div", { class: "order" }, el("div", { id: "room-head", class: "stack" }), el("div", { id: "latest", class: "stack", "aria-live": "polite" }));
     clear(el("section", { id: "scene" }, order), el("div", { id: "test-tools", class: "stack" }), el("div", { id: "results", class: "stack" }),
-      el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "cards", class: "stack" })),
-        el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }))));
-    order.append($("sound"));
+      el("div", { class: "columns" }, el("div", { class: "stack" }, el("div", { id: "actions", class: "stack" }), el("div", { id: "board", class: "stack" }), el("div", { id: "cards", class: "stack" })),
+        el("div", { class: "stack" }, el("div", { id: "players", class: "panel" }), el("div", { id: "inbox", class: "stack" }), el("div", { id: "side", class: "panel", hidden: !state.calm }))));
+    // Quand la voix est facultative, son bloc laisse la place au jeu.
+    (state.calm ? $("side") : order).append($("sound"));
     drawn = {};
   }
   // L'image du décor porte le nom du jeu, comme sur l'accueil.
-  $("scene").className = `scene ${state.game.toLowerCase().replaceAll(" ", "-")}${state.elapsed !== null ? " playing" : ""}`;
+  $("scene").className = `scene ${state.game_id || state.game.toLowerCase().replaceAll(" ", "-")}${state.elapsed !== null ? " playing" : ""}`;
   const secret = alerts.isHidden();
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
     el("h1", {}, `${game} · ${phase}`), el("p", { class: "muted" }, intro), timed && el("p", { id: "clock" })]);
   clock();
-  zone("latest", state.elapsed !== null ? state.messages[0]?.text ?? "" : null, text => text !== null && el("p", { class: "latest" }, secret ? "Écran caché." : text || "En attente du prochain ordre."));
+  // En grand : la phrase choisie par le jeu, sinon le dernier ordre reçu pendant une partie chronométrée.
+  const big = state.headline ?? (state.elapsed !== null ? state.messages[0]?.text || "En attente du prochain ordre." : null);
+  zone("latest", [big, state.headline_image], ([text, image]) => {
+    if (text === null) return null;
+    if (secret) return el("p", { class: "latest" }, "Écran caché.");
+    const [first, ...rest] = state.headline ? text.split("\n") : [text];
+    return [el("div", { class: image ? "pictured" : null }, image && el("img", { src: `/static/art/${image}.png`, alt: "" }), el("p", { class: "latest" }, first)), rest.length > 0 && el("p", { class: "after" }, rest.join("\n"))];
+  });
+  zone("board", state.board, board => board && drawBoard(board));
   zone("players", [state.players, state.size], ([players, size]) => { const dog = dogs(players.map(p => p.name)); return [el("h2", {}, `Joueurs (${players.length}/${size})`), el("ul", { class: "plain players" }, players.map(p =>
     el("li", { class: p.online ? null : "away" }, dog(p.name), el("div", {}, el("strong", {}, p.name), el("span", { class: "muted" }, [...p.tags, ...(p.online ? [] : ["Absent"])].join(" · "))))))]; });
   zone("cards", state.cards, cards => secret ? null : cards.map(card => el("article", { class: "panel" }, el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields))));
@@ -181,6 +195,9 @@ function drawRoom() {
   zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && el("div", { class: "panel" }, el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))));
   zone("results", [state.scores, state.table, state.notes], drawResults);
 }
+
+const drawBoard = ({ title, head, rows }) => [el("h2", {}, title), el("div", { class: "scroll" }, el("table", { class: "board" }, el("thead", {}, el("tr", {}, el("th", {}, "Joueur"), head.map(name => el("th", {}, name)))),
+  el("tbody", {}, rows.map(row => el("tr", { class: row.active ? "me" : row.out ? "out" : null }, el("th", {}, row.name, row.out && el("span", {}, row.out)), row.cells.map(cell => el("td", {}, cell)))))))];
 
 const fields = rows => rows.length > 0 && el("dl", {}, rows.map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value))));
 
@@ -194,12 +211,21 @@ function drawAction(action, tool = false) {
   const code = state.code, viewer = as;
   const send = run(async event => {
     if (action.confirm && !confirm(action.confirm)) return;
-    await api(`/api/rooms/${code}/act`, { action: action.id, as: viewer, tool, data: Object.fromEntries(new FormData(event.target)) });
+    const typed = new FormData(event.target), data = Object.fromEntries(typed);
+    for (const f of action.fields) if (f.type === "checks") data[f.name] = typed.getAll(f.name);
+    await api(`/api/rooms/${code}/act`, { action: action.id, as: viewer, tool, data });
     if (action.fields.some(f => f.type === "text")) event.target.reset();
   });
   return el("form", { "data-id": (tool ? "test-" : "") + action.id, class: action.fields.length ? "panel" : null, onsubmit: send },
-    action.fields.length > 0 && el("div", { class: action.fields.length > 1 ? "fields" : "stack" }, action.fields.map(f => el("label", {}, f.label, drawField(action, f)))),
+    action.fields.length > 0 && el("div", { class: action.fields.length > 1 ? "fields" : "stack" }, action.fields.map(f => f.type === "checks" ? drawChecks(f) : el("label", {}, f.label, drawField(action, f)))),
     action.note && el("p", { class: "muted" }, action.note), el("div", { class: "row" }, el("button", { class: action.kind }, action.label)));
+}
+
+function drawChecks(f) {
+  const boxes = f.options.map(([value, label]) => { const box = el("input", { type: "checkbox", name: f.name, value }); box.checked = f.value.includes(value); return [box, label]; });
+  const all = on => () => { for (const [box] of boxes) box.checked = on; };
+  return el("fieldset", {}, el("legend", {}, f.label), el("div", { class: "checks" }, boxes.map(([box, label]) => el("label", {}, box, label))),
+    el("div", { class: "row" }, el("button", { type: "button", class: "small", onclick: all(true) }, "Tout cocher"), el("button", { type: "button", class: "small", onclick: all(false) }, "Tout décocher")));
 }
 
 function drawField(action, f) {
@@ -218,7 +244,7 @@ function drawResults([scores, table, notes]) {
   const dog = dogs(state.players.map(p => p.name));
   return [el("div", { class: "results" }, scores.map(row => el("article", { class: "panel" }, el("div", { class: "who" }, dog(row.name), el("h2", {}, row.name)), el("p", { class: "muted" }, row.detail), el("p", { class: `total ${tone(row.total)}` }, signed(row.total)),
     el("ul", { class: "plain lines" }, row.lines.map(([text, points]) => el("li", {}, el("span", {}, text), el("strong", { class: tone(points) }, signed(points)))))))),
-  el("h2", {}, table.title), el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Votant"), table.head.map(name => el("th", {}, name)))),
+  table && el("h2", {}, table.title), table && el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Votant"), table.head.map(name => el("th", {}, name)))),
     el("tbody", {}, table.rows.map(row => el("tr", {}, el("th", {}, row.name), row.cells.map(cell => el("td", { class: cell.good ? "good" : "muted" }, cell.text ? `${cell.good ? "✓ " : ""}${cell.text}` : "–"))))))),
   notes.map(note => el("article", { class: "panel" }, el("h2", {}, note.title), el("p", {}, note.text)))];
 }
@@ -231,15 +257,18 @@ function clock() {
 setInterval(clock, 1000);
 
 // ── Scores ───────────────────────────────────────────────────────────────
-async function drawScores() {
-  const data = await api("/api/scores");
-  if (location.hash !== "#/scores") return;
+// Un onglet par jeu. Un ancien serveur n'envoie pas la liste des jeux : la page reste alors sans onglets.
+const tabs = (page, games, current) => games?.length > 1 && el("nav", { class: "tabs", "aria-label": "Jeux" }, games.map(game => el("a", { href: `#/${page}/${game.id}`, "aria-current": game.id === current && "page" }, game.name)));
+
+async function drawScores(id = "among-legends") {
+  const here = location.hash, data = await api(`/api/scores?game=${encodeURIComponent(id)}`);
+  if (location.hash !== here) return;
   const dog = dogs(data.board.map(row => row.name));
-  const board = data.board.length ? el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Joueur", "Points", "Parties", "Victoires"].map((name, i) => el("th", { class: i > 1 ? "num" : null }, name)))),
+  const board = data.board.length ? el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Joueur", "Points", data.unit || "Parties", data.unit ? "Gagnées" : "Victoires"].map((name, i) => el("th", { class: i > 1 ? "num" : null }, name)))),
     el("tbody", {}, data.board.map((row, i) => el("tr", { class: row.me ? "me" : null }, el("td", {}, `${i + 1}`), el("td", {}, dog(row.name), playerLink(row.name)), [row.points, row.games, row.wins].map(n => el("td", { class: "num" }, `${n}`))))))) : el("p", { class: "muted" }, "Aucune partie terminée pour l'instant.");
-  clear(el("section", { class: "stack" }, el("h1", {}, `${data.game} · ${data.season}`), board),
-    el("section", { class: "stack" }, el("h2", {}, "Dernières parties"), el("div", { class: "games-played" }, data.history.map(game => el("article", { class: "panel" },
-        el("h3", {}, `${new Date(game.date).toLocaleDateString("fr-FR")} · ${game.won ? "Victoire" : "Défaite"}`),
+  clear(tabs("scores", me.games, id), el("section", { class: "stack" }, el("h1", {}, `${data.game} · ${data.season}`), board),
+    data.history.length > 0 && el("section", { class: "stack" }, el("h2", {}, data.unit ? "Dernières manches" : "Dernières parties"), el("div", { class: "games-played" }, data.history.map(game => el("article", { class: "panel" },
+        el("h3", {}, `${new Date(game.date).toLocaleDateString("fr-FR")} · ${game.title ?? (game.won ? "Victoire" : "Défaite")}`),
         el("ul", { class: "plain lines" }, game.players.map(p => el("li", {}, el("span", {}, `${p.name}, ${p.role}`), el("strong", { class: tone(p.points) }, signed(p.points))))))))));
 }
 
@@ -259,7 +288,7 @@ async function drawProfile(link) {
   try { wanted = decodeURIComponent(link || ""); } catch { throw new Error("Ce lien de profil est incomplet."); }
   const here = location.hash, data = await api(`/api/profile?name=${encodeURIComponent(wanted || me.name)}`);
   if (location.hash !== here) return;
-  const { name } = data, others = data.everyone.filter(other => other !== name), dog = dogs(data.everyone);
+  const { name } = data, pages = data.pages || [data], badges = pages.flatMap(page => page.badges), played = pages.filter(page => page.stats.length), others = data.everyone.filter(other => other !== name), dog = dogs(data.everyone);
   const picture = el("div", { class: "portrait" }), choices = el("div", { class: "choices" });
   const paint = () => {
     picture.replaceChildren(dogs([name])(name, "huge"));
@@ -271,26 +300,27 @@ async function drawProfile(link) {
     }) }, face(i), label)));
   };
   paint();
-  clear(el("section", { class: "profile" }, picture, el("div", { class: "stack" }, el("h1", {}, name), el("p", {}, data.stats.length ? `${data.badges.filter(b => b.done).length} succès sur ${data.badges.length}` : data.mine ? "Tes stats se rempliront après ta première partie." : "Pas encore de partie terminée."))),
+  clear(el("section", { class: "profile" }, picture, el("div", { class: "stack" }, el("h1", {}, name), el("p", {}, played.length ? `${badges.filter(b => b.done).length} succès sur ${badges.length}` : data.mine ? "Tes stats se rempliront après ta première partie." : "Pas encore de partie terminée."))),
     data.mine && el("section", { class: "stack" }, el("h2", {}, "Choisis ta photo"), choices),
-    el("section", { class: "stack", hidden: !data.stats.length }, el("h2", {}, `Stats ${data.game}`), el("div", { class: "panel stats" }, fields(data.stats))),
+    ...played.map(page => el("section", { class: "stack" }, el("h2", {}, `Stats ${page.game}`), el("div", { class: "panel stats" }, fields(page.stats)))),
     el("div", { class: "columns" },
-      el("section", { class: "stack" }, el("h2", {}, "Succès"), el("ul", { class: "plain panel" }, data.badges.map(b => el("li", { class: b.done ? null : "muted" }, el("strong", {}, b.done ? b.name : `🔒 ${b.name}`), el("span", {}, b.text))))),
+      el("section", { class: "stack" }, el("h2", {}, "Succès"), el("ul", { class: "plain panel" }, badges.map(b => el("li", { class: b.done ? null : "muted" }, el("strong", {}, b.done ? b.name : `🔒 ${b.name}`), el("span", {}, b.text))))),
       el("div", { class: "stack" },
-        data.history.length > 0 && [el("h2", {}, "Dernières parties"), el("ul", { class: "plain lines panel" }, data.history.map(g => el("li", {}, el("span", {}, `${new Date(g.date).toLocaleDateString("fr-FR")}, ${g.role}, ${g.won ? "victoire" : "défaite"}`), el("strong", { class: tone(g.points) }, signed(g.points))))),
-          el("h2", {}, "Rôles joués"), el("ul", { class: "plain lines panel" }, data.roles.map(([role, count]) => el("li", {}, el("span", {}, role), el("strong", {}, `${count} fois`))))],
+        played.map(page => [el("h2", {}, `Dernières parties, ${page.game}`), el("ul", { class: "plain lines panel" }, page.history.map(g => el("li", {}, el("span", {}, `${new Date(g.date).toLocaleDateString("fr-FR")}, ${g.role}, ${g.won ? "victoire" : "défaite"}`), el("strong", { class: tone(g.points) }, signed(g.points))))),
+          page.roles.length > 0 && [el("h2", {}, "Rôles joués"), el("ul", { class: "plain lines panel" }, page.roles.map(([role, count]) => el("li", {}, el("span", {}, role), el("strong", {}, `${count} fois`))))]]),
         others.length > 0 && [el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))])));
 }
 
 // ── Règles ───────────────────────────────────────────────────────────────
-function drawRules() {
-  clear(...RULES.flatMap(game => [
-    el("section", { class: "stack" }, el("h1", {}, `Les règles d'${game.name}`), el("p", { class: "lead" }, game.pitch)),
+function drawRules(id) {
+  const game = RULES.find(rules => rules.id === id) || RULES[0];
+  clear(tabs("regles", RULES, game.id),
+    el("section", { class: "stack" }, el("h1", {}, game.title), el("p", { class: "lead" }, game.pitch)),
     el("section", { class: "stack" }, el("h2", {}, "Une partie, étape par étape"), el("ol", { class: "steps panel" }, game.steps.map(([title, text]) => el("li", {}, el("h3", {}, title), el("p", {}, text))))),
     el("section", { class: "stack" }, el("h2", {}, "Les rôles"), el("p", {}, game.rolesIntro), el("div", { class: "roles" }, game.roles.map(role => el("article", { class: "panel role" }, face(role.dog, "big"), el("div", { class: "stack" }, el("h3", {}, role.name), el("p", {}, role.text), el("p", { class: "worth" }, role.points)))))),
     ...game.more.map(([title, text]) => el("section", { class: "stack" }, el("h2", {}, title), el("p", {}, text))),
     el("section", { class: "stack" }, el("h2", {}, "Les points"), el("div", { class: "scroll" }, el("table", { class: "wrap" }, el("tbody", {}, game.points.map(([text, points]) => el("tr", {}, el("td", {}, text), el("td", { class: `num ${tone(points)}` }, signed(points)))))))),
-    el("section", { class: "stack" }, el("h2", {}, "Pour éviter les disputes"), el("div", { class: "panel" }, game.questions.map(([question, answer]) => el("div", {}, el("h3", {}, question), el("p", {}, answer)))))]));
+    el("section", { class: "stack" }, el("h2", {}, "Pour éviter les disputes"), el("div", { class: "panel" }, game.questions.map(([question, answer]) => el("div", {}, el("h3", {}, question), el("p", {}, answer))))));
 }
 
 // ── Direct ───────────────────────────────────────────────────────────────
@@ -332,7 +362,7 @@ function draw() {
     disconnect();
     clear(el("h1", {}, "Ce salon n'existe plus"), el("p", {}, "La partie a été annulée ou oubliée trop longtemps."), el("p", {}, el("a", { href: "#/" }, "Voir les salons")));
   } else if (state.type === "home") drawHome();
-  else { drawRoom(); alerts.receive(`${state.code}/${as || ""}`, state.messages, quiet); quiet = false; }
+  else { drawRoom(); alerts.receive(`${state.code}/${as || ""}`, state.messages, quiet, state.calm); quiet = false; }
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────
@@ -348,9 +378,10 @@ function route() {
   clear();
   if (!me) return drawLogin();
   drawMe();
-  for (const link of document.querySelectorAll("nav a")) link.toggleAttribute("aria-current", link.hash === (location.hash || "#/"));
-  if (location.hash === "#/scores") return drawScores().catch(error => fail(error.message));
-  if (location.hash === "#/regles") return drawRules();
+  for (const link of document.querySelectorAll("nav a")) link.toggleAttribute("aria-current", link.hash === (location.hash.match(/^#\/(scores|regles)/)?.[0] || location.hash || "#/"));
+  const page = location.hash.match(/^#\/(scores|regles)(?:\/([\w-]+))?$/);
+  if (page?.[1] === "scores") return drawScores(page[2]).catch(error => fail(error.message));
+  if (page) return drawRules(page[2]);
   const profile = location.hash.match(/^#\/profil(?:\/(.+))?$/);
   if (profile && me.avatars) return drawProfile(profile[1]).catch(error => fail(error.message));
   as = room?.[2] || null;

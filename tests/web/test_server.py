@@ -265,6 +265,33 @@ async def test_only_the_admin_can_rescue_a_player(world):
     assert (await phone.post("/api/reset", token=token, password="encore-un-mot"))[0] == 400
 
 
+async def test_impostor_round_with_three_accounts_counts_in_its_own_scores(world):
+    site, player, clock, storage = world
+    players = [await player(name) for name in ("Nox", "Lila", "Sam")]
+    nox = players[0]
+    code = (await nox.post("/api/rooms", game="imposteur"))[1]["code"]
+    url = f"/api/rooms/{code}/act"
+    for other in players[1:]:
+        assert (await other.post(url, action="join", data={}))[0] == 200
+    assert (await nox.post(url, action="start", data={"themes": [], "turns": "1", "saddoggo": "no"}))[0] == 400
+    assert (await nox.post(url, action="start", data={"themes": ["Smash Bros", "Manga"], "turns": "1", "saddoggo": "no"}))[0] == 200
+    game = site.rooms[code].game
+    by_name = dict(zip(("Nox", "Lila", "Sam"), players))
+    while game.phase == "clues":
+        assert (await by_name[game._name(game.queue[0][0])].post(url, action="clue", data={"text": f"indice{len(game.clues)}"}))[0] == 200
+    impostor = game._holder("imposteur")
+    for uid in game.seats:
+        target = impostor if uid != impostor else next(other for other in game.seats if other != uid)
+        assert (await by_name[game._name(uid)].post(url, action="vote", data={"who": str(target)}))[0] == 200
+    assert game.outcome == "meute"
+    scores = await (await nox.client.get("/api/scores?game=imposteur")).json()
+    assert scores["game"] == "L'Imposteur" and sorted(row["points"] for row in scores["board"]) == [0, 2, 2]
+    for other in ("among-legends", "inconnu"):
+        page = await (await nox.client.get(f"/api/scores?game={other}")).json()
+        assert page["game"] == "Among Legends" and page["board"] == []
+    assert [page["game"] for page in (await (await nox.client.get("/api/profile")).json())["pages"]] == ["Among Legends", "L'Imposteur"]
+
+
 async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
     site, player, clock, storage = world
     nox, lila = await player("Nox"), await player("Lila")

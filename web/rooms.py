@@ -26,9 +26,9 @@ class Message:
     at: float
 
 
-def field(name: str, label: str, options=None, value=None, **extra) -> dict[str, Any]:
-    """Champ d'une action : une liste si `options` est donné ([(valeur, libellé)]), un texte sinon."""
-    data = {"name": name, "label": label, "type": "text" if options is None else "select", "value": value, **extra}
+def field(name: str, label: str, options=None, value=None, *, multiple=False, **extra) -> dict[str, Any]:
+    """Champ d'une action : une liste si `options` est donné ([(valeur, libellé)]), des cases à cocher avec `multiple`, un texte sinon."""
+    data = {"name": name, "label": label, "type": "text" if options is None else "checks" if multiple else "select", "value": value, **extra}
     if options is not None:
         data["options"] = [[str(key), text] for key, text in options]
     return data
@@ -39,7 +39,7 @@ def action(action_id: str, label: str, *, kind="plain", note=None, confirm=None,
     return {"id": action_id, "label": label, "kind": kind, "note": note, "confirm": confirm, "fields": list(fields)}
 
 
-def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, Any]) -> dict[str, str]:
+def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, Any]) -> dict[str, Any]:
     """Réponses nettoyées d'une action proposée au joueur. Ce qui n'est pas proposé est refusé."""
     found = next((item for item in offered if item["id"] == action_id), None)
     if found is None:
@@ -47,6 +47,12 @@ def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, 
     values = {}
     for item in found["fields"]:
         value = data.get(item["name"])
+        if item["type"] == "checks":
+            known = [key for key, _ in item["options"]]
+            if not isinstance(value, list) or not value or any(choice not in known for choice in value):
+                raise ActionError(f"Coche au moins une case : {item['label']}")
+            values[item["name"]] = [key for key in known if key in value]
+            continue
         if not isinstance(value, str) or not value.strip():
             raise ActionError(f"Il manque une réponse : {item['label']}")
         if item["type"] == "select" and value not in [key for key, _ in item["options"]]:
@@ -91,7 +97,8 @@ class RoomGame(ABC):
         """Tout ce que CE joueur a le droit de voir, et rien d'autre.
 
         Clés lues par la page : phase, intro, elapsed, players [{id, name, tags}], cards [{title, text, fields}],
-        actions (voir `action`), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
+        actions (voir `action`), headline (phrase en grand), board {title, head, rows} (tableau public),
+        calm (vrai si la voix est un simple confort), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
         """
 
     @abstractmethod
@@ -125,6 +132,20 @@ class RoomGame(ABC):
 
     def add_simulated_players(self) -> None:
         """Complète le salon d'une partie de test."""
+
+    @classmethod
+    async def setup(cls, storage) -> None:
+        """Appelé au démarrage du site : crée les tables du jeu s'il en a."""
+
+    @classmethod
+    @abstractmethod
+    async def score_page(cls, storage, user_id: int) -> dict[str, Any]:
+        """Page des scores : game, season, board, history."""
+
+    @classmethod
+    @abstractmethod
+    async def player_page(cls, storage, user_id: int) -> dict[str, Any]:
+        """Profil d'un joueur : game, stats, roles, history, badges."""
 
     @classmethod
     @abstractmethod
