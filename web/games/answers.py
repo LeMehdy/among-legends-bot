@@ -8,7 +8,7 @@ SMALL = set("le la les l un une des du de d a au aux en dans sur c est ce the of
 TITLES = set("monsieur madame mr mme m professeur docteur dr princesse prince roi reine capitaine senatrice dame maitre saint sainte st ste lord".split())
 NUMBERS = {word: str(i) for i, word in enumerate("zero un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize".split())} | {"vingt": "20", "trente": "30", "quarante": "40", "cinquante": "50", "cent": "100", "mille": "1000"}
 MAGNITUDES = ("million", "milliard")
-ROMAN = re.compile(r"(?=[ivxlc])(xc|xl|l{0,1}x{0,3})(ix|iv|v?i{0,3})")
+ROMAN = re.compile(r"(?=[ivxlc])(xc|xl|l{0,1}x{0,3})(ix|iv|v{0,1}i{0,3})")
 PERSON = re.compile(r"\bqui\b|personnage|act(eur|rice)|chant(eur|euse)|joueu|réalis|auteur|écrivain|romanci|poète|peintre|sculpteur|héro|inspecteur|scientifique|savant|inventeur|président|général|roi\b|reine|princesse|sélectionneur|entraîneur|gardien|attaquant|compositeur|humoriste|philosophe|basketteur|athlète|sportive|explorateur|nom de famille|champion|pourfendeur|ninja|pirate|mangaka", re.I)
 THING = re.compile(r"(quel|quels|quelle|quelles) (premier |grand |célèbre )?(club|équipe|ville|pays|titre|film|jeu|série|chanson|album|groupe|tube|marque|lieu|stade)", re.I)
 # Un prénom seul suffit pour un personnage (« Anakin »), pas pour une vedette qui le partage avec mille autres.
