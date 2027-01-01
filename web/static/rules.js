@@ -23,6 +23,7 @@ export const RULES = [{
   ],
   more: [
     ["Le Détective et les malédictions", "Quand un rôle est volé, la victime devient Détective. Elle a un seul essai, avant la 30e minute, pour accuser le bon joueur.\nSi elle trouve, elle récupère son rôle et choisit une malédiction parmi cinq. Le Voleur devient Maudit et doit la respecter jusqu'à la fin, par exemple jouer sans bottes.\nSi elle se trompe, elle perd 1 point et reste Détective : elle doit alors gagner la partie avec l'équipe."],
+    ["La vérification par Riot", "Relie ton pseudo LoL dans ton profil ou dans le salon. Après la game, le site la retrouve chez Riot, indique victoire ou défaite, et vérifie les missions qui se prouvent, comme celles du Serpentin, du Pacifiste ou de Roméo.\nTon verdict n'est visible que par toi jusqu'aux résultats. Ce que Riot ne montre pas, comme les ordres du Droïde, reste sur déclaration. Ça marche en normale et en flex, pas en partie personnalisée."],
     ["La quête bonus : la marionnette", "Une partie sur deux environ, deux joueurs reçoivent une quête en plus de leur rôle. Le marionnettiste envoie jusqu'à 5 ordres anonymes à sa marionnette, qui doit les exécuter sans se faire remarquer.\nAu vote, la marionnette essaie de deviner qui tirait les ficelles. Les autres essaient de deviner qui était la marionnette, ou s'il n'y en avait pas."],
   ],
   points: [

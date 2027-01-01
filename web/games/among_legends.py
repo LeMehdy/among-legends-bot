@@ -1,6 +1,7 @@
 """Among Legends sur le site : relie les règles de `game/engine` aux écrans, sans Discord."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 import random
@@ -13,12 +14,15 @@ import yaml
 from game.achievements import achievements_to_unlock, load_achievements
 from game.engine import DoubleFaceSwitch, DroidOrder, Game, GameConfig, GameError, Phase, ThiefUnmasked, dump_game, load_game, parse_config
 from game.texts import EmbedSpec, Texts, event_spec, role_dm_spec, side_options, spectator_reveal_spec, vote_options
+from riot.checks import Verdict, verify
+from riot.client import RiotError, RiotKeyError
 from web.rooms import ActionError, RoomGame, action, check_action, field, remove_action, replay_action
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger(__name__)
 SITE_GUILD = 0  # la base des scores demande un serveur Discord ; le site n'en a pas
 NUDGE_SECONDS = 60
+RIOT_EVERY, RIOT_GIVE_UP = 45, 600  # secondes entre deux recherches de la partie, puis avant d'abandonner
 # config/roles.yaml parle encore du bot et des MP, car le bot s'en sert aussi.
 WORDING = (
     ("chaque ordre que le bot t'envoie en MP", "chaque ordre que tu reçois"),
@@ -71,6 +75,8 @@ class AmongLegends(RoomGame):
         self.unlocked: list[str] = []
         self.last_nudge = 0.0
         self.catching_up = False
+        self.check: dict[str, Any] = {}  # vérification par Riot : état, heure de fin, résultat, verdicts
+        self._search: asyncio.Task | None = None
         self.later: list[list] = []  # messages d'essai programmés : [heure, joueur]
 
     @classmethod
@@ -81,7 +87,7 @@ class AmongLegends(RoomGame):
 
     # ── Sauvegarde ───────────────────────────────────────────────────────
     def dump(self):
-        return {"game": dump_game(self.game), "messages": self.dump_messages(), "recorded": self.recorded, "unlocked": self.unlocked, "test": self.test, "later": self.later}
+        return {"game": dump_game(self.game), "messages": self.dump_messages(), "recorded": self.recorded, "unlocked": self.unlocked, "test": self.test, "later": self.later, "check": self.check}
 
     @classmethod
     def load(cls, data, storage):
@@ -89,6 +95,7 @@ class AmongLegends(RoomGame):
         room.load_messages(data["messages"])
         room.recorded, room.unlocked, room.catching_up = data["recorded"], data["unlocked"], True
         room.test, room.later = data.get("test", False), data.get("later", [])
+        room.check = data.get("check", {})
         return room
 
     @property
@@ -143,6 +150,8 @@ class AmongLegends(RoomGame):
                 tags.append("Objectif déclaré" if p.user_id in game._objectives else "Objectif à déclarer")
             if game.phase is Phase.VOTE:
                 tags.append("A voté" if p.user_id in game._votes else "Vote en attente")
+            if game.phase in (Phase.LOBBY, Phase.ROLES_ASSIGNED) and self._riot_on and p.user_id > 0:
+                tags.append("LoL relié" if self.riot.name(p.user_id) else "LoL pas relié")
             rows.append({"id": p.user_id, "name": p.name, "tags": tags})
         return rows
 
@@ -163,7 +172,101 @@ class AmongLegends(RoomGame):
                           "text": "Envoie des ordres anonymes à ta marionnette. Au vote, elle devra deviner qui tu es : reste discret."})
         elif side == "puppet":
             cards.append({"title": "🧵 Quête bonus : marionnette", "fields": [], "text": plain(self.texts.get("side_puppet_dm"))})
+        if news := self._riot_card(user_id):
+            cards.append(news)
         return cards
+
+    # ── Vérification par Riot ────────────────────────────────────────────
+    @property
+    def _riot_on(self) -> bool:
+        return not self.test and self.riot is not None and self.riot.ready
+
+    def _verdict(self, user_id: int) -> Verdict:
+        return Verdict(*self.check["verdicts"][str(user_id)])
+
+    def _riot_card(self, user_id) -> dict[str, Any] | None:
+        """Ce que Riot dit de la mission de CE joueur. Les autres ne le voient qu'aux résultats."""
+        state = self.check.get("state")
+        if state is None or self.game.phase not in (Phase.DEBATE, Phase.VOTE):
+            return None
+        if state != "found":
+            text = {"search": "Je cherche votre partie chez Riot. Ça prend en général une ou deux minutes après la fin.",
+                    "missing": "Je n'ai pas trouvé votre partie chez Riot. Les parties personnalisées n'y figurent pas. L'hôte indique le résultat, et chacun déclare son objectif.",
+                    "refused": "La clé Riot du site est refusée ou a expiré. L'hôte indique le résultat, et chacun déclare son objectif."}[state]
+            return {"title": "Vérification par Riot", "text": text, "fields": []}
+        verdict = self._verdict(user_id)
+        text = {True: "Mission remplie, d'après Riot.", False: "Mission ratée, d'après Riot.", None: "Riot ne peut pas juger ta mission : ta déclaration comptera."}[verdict.done]
+        if verdict.done is not None:
+            text += " Déclare quand même ton objectif, pour ne pas te trahir : c'est Riot qui comptera."
+        return {"title": "Vérification par Riot", "text": text, "fields": [["Votre partie", "Victoire" if self.check["won"] else "Défaite"], ["Détail", verdict.detail]]}
+
+    def _follow_riot(self, now) -> bool:
+        """Cherche la partie en arrière-plan. Renvoie True quand l'écran doit changer."""
+        game, check = self.game, self.check
+        if not self._riot_on or game.phase not in (Phase.DEBATE, Phase.VOTE) or not any(self.riot.name(p.user_id) for p in game.players):
+            return False
+        if not check:
+            self.check = {"state": "search", "ended": now, "next": now}
+            return True
+        if self._search is not None and self._search.done():
+            task, self._search = self._search, None
+            if (error := task.exception()) is None:
+                if data := task.result():
+                    self._take_match(data, now)
+                    return True
+            elif isinstance(error, RiotKeyError):
+                LOGGER.error("%s", error)
+                check["state"] = "refused"
+                return True
+            elif isinstance(error, RiotError):
+                LOGGER.warning("Riot : %s", error)
+            else:
+                LOGGER.error("Recherche de la partie chez Riot en échec", exc_info=error)
+        if check["state"] != "search" or self._search is not None or now < check["next"]:
+            return False
+        if now - check["ended"] > RIOT_GIVE_UP:
+            check["state"] = "missing"
+            return True
+        check["next"] = now + RIOT_EVERY
+        self._search = asyncio.create_task(self.riot.find(self.people(), game.started_at, check["ended"]))
+        return False
+
+    def _take_match(self, data, now):
+        verdicts = verify(self.game, data, int(self.game.started_at * 1000), self.riot.order_checks)
+        self.check.update(state="found", won=data.won, verdicts={str(uid): [v.done, v.detail] for uid, v in verdicts.items()})
+        if not self.game.match_result_known():
+            self.game.set_match_result(data.won)
+        self._tell_all("🔎 Partie retrouvée", "Riot confirme votre résultat. Regarde le verdict de ta mission sur le site.", now)
+
+    def _apply_riot(self):
+        """Juste avant les résultats : les verdicts certains remplacent les déclarations."""
+        if self.check.get("state") != "found":
+            return
+        game = self.game
+        self.check["overridden"] = game._won != self.check["won"]
+        if self.check["overridden"]:
+            return
+        lied = []
+        for p in game.players:
+            done = self._verdict(p.user_id).done
+            if done is None or p.role_id in game.config.scoring.auto_objectives:
+                continue
+            if game._objectives.get(p.user_id, done) != done:
+                lied.append(p.user_id)
+            game.declare_objective(p.user_id, done)
+        self.check["lied"] = lied
+
+    def _riot_note(self) -> dict[str, Any] | None:
+        if self.check.get("state") != "found":
+            return None
+        if self.check.get("overridden"):
+            return {"title": "Missions vérifiées par Riot", "text": "L'hôte a indiqué un autre résultat que Riot : les déclarations des joueurs ont été gardées."}
+        lines = []
+        for p in self.game.players:
+            verdict = self._verdict(p.user_id)
+            said = {True: "remplie", False: "ratée", None: "sur déclaration"}[verdict.done]
+            lines.append(f"{p.name}, {self.game.role_of(p.user_id).name} : {said}. {verdict.detail[:1].upper()}{verdict.detail[1:]}." + (" Avait déclaré le contraire !" if p.user_id in self.check.get("lied", ()) else ""))
+        return {"title": "Missions vérifiées par Riot", "text": "\n".join(lines)}
 
     def _others(self, user_id):
         return [(p.user_id, p.name) for p in self.game.players if p.user_id != user_id]
@@ -193,6 +296,8 @@ class AmongLegends(RoomGame):
             out.append(action("save_scores", "Enregistrer les scores", kind="primary", note="Les scores n'ont pas pu être enregistrés. Réessaie."))
         elif phase is Phase.RESULTS and host:
             out.append(replay_action())
+        if phase in (Phase.LOBBY, Phase.ROLES_ASSIGNED) and self._riot_on and user_id > 0 and not self.riot.name(user_id):
+            out.append(action("link", "Relier mon compte", note="Le site vérifiera ta mission tout seul après la partie. Tu peux le changer dans ton profil.", fields=[field("riot", "Ton pseudo LoL, avec ce qui suit le #", max=24)]))
         if phase not in (Phase.RESULTS, Phase.CANCELLED):
             if host:
                 out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie ? Personne ne marquera de points."))
@@ -259,6 +364,8 @@ class AmongLegends(RoomGame):
             rows.append({"name": voter.name, "cells": cells})
         puppet = plain(self.texts.get("recap_no_puppet")) if results.puppeteer_id is None else plain(self.texts.get("recap_puppet", puppeteer=game.player(results.puppeteer_id).name, puppet=game.player(results.puppet_id).name))
         notes = [{"title": "Quête bonus", "text": puppet}, {"title": "Les coulisses", "text": plain(spectator_reveal_spec(game, results, config, self.texts).description)}]
+        if note := self._riot_note():
+            notes.insert(0, note)
         if self.unlocked:
             notes.insert(0, {"title": "Succès débloqués", "text": "\n".join(self.unlocked)})
         return {"intro": "Victoire sur la Faille." if game._won else "Défaite sur la Faille.", "scores": scores,
@@ -287,6 +394,9 @@ class AmongLegends(RoomGame):
     async def _do_join(self, user_id, name, values, now):
         self.game.join(user_id, name)
 
+    async def _do_link(self, user_id, name, values, now):
+        await self.riot.link(user_id, values["riot"])
+
     async def _do_leave(self, user_id, name, values, now):
         self.game.leave(user_id)
 
@@ -301,6 +411,7 @@ class AmongLegends(RoomGame):
             self.game.join(p.user_id, p.name)
         # Les rôles et les ordres de la partie d'avant ne doivent plus s'afficher.
         self.messages, self.recorded, self.unlocked, self.later, self.last_nudge = [], False, [], [], 0.0
+        self.check, self._search = {}, None
         self._tell_all("🔁 On rejoue", f"{name} relance une partie. Reviens dans le salon.", now, {p.user_id for p in staying} - {user_id})
 
     async def _do_draw(self, user_id, name, values, now):
@@ -360,6 +471,7 @@ class AmongLegends(RoomGame):
     async def _do_results(self, user_id, name, values, now):
         if not self.game.match_result_known():
             raise ActionError("Indique d'abord le résultat LoL : victoire ou défaite.")
+        self._apply_riot()
         self.game.show_results(force=True)
         self._tell_all("🏁 Résultats", "Le verdict est tombé. Tout est sur le site.", now)
         await self._record(now)
@@ -410,7 +522,7 @@ class AmongLegends(RoomGame):
             self._tell_event(event, now)
             if isinstance(event, (DroidOrder, DoubleFaceSwitch)):
                 self.game.mark_received(event, now)
-        return bool(events or due)
+        return self._follow_riot(now) or bool(events or due)
 
     # ── Parties de test ──────────────────────────────────────────────────
     def add_simulated_players(self):

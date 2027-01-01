@@ -83,6 +83,7 @@ def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, 
 class RoomGame(ABC):
     game_id: str
     game_name: str
+    riot = None  # pseudos LoL et API de Riot (web/riot_link.py), posés par le site au démarrage
 
     def __init__(self) -> None:
         self.messages: list[Message] = []

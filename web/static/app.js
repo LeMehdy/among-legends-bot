@@ -538,12 +538,22 @@ async function drawProfile(link) {
   const badge = b => { const [emoji, ...words] = b.name.split(" "); return el("li", { class: b.done ? "done" : null }, el("i", { "aria-hidden": "true" }, emoji), el("strong", {}, words.join(" ")), el("span", {}, b.text), !b.done && el("small", {}, "À débloquer")); };
   clear(el("section", { class: "profile" }, picture, el("div", { class: "stack" }, el("h1", {}, name), el("p", { class: "bubble" }, played.length ? `${badges.filter(b => b.done).length} succès sur ${badges.length}` : data.mine ? "Tes stats se rempliront après ta première partie." : "Pas encore de partie terminée."))),
     data.mine && el("section", { class: "stack" }, el("h2", {}, "Choisis ton chien"), choices),
+    data.riot && (data.mine || data.riot.name) && drawRiot(data),
     ...played.map(page => el("section", { class: "stack" }, el("h2", {}, page.game), el("div", { class: "panel record" }, el("div", { class: "stats" }, fields(page.stats)),
       el("div", {}, el("h3", {}, "Dernières parties"), el("ul", { class: "plain lines" }, page.history.map(g => el("li", {}, el("span", {}, el("strong", {}, g.role), `${g.won ? "Victoire" : "Défaite"}, ${day(g.date)}`), el("strong", { class: tone(g.points) }, signed(g.points)))))),
       page.roles.length > 0 && el("div", {}, el("h3", {}, "Rôles joués"), el("ul", { class: "played" }, page.roles.map(([role, count]) => el("li", {}, role, el("b", {}, `${count}`)))))))),
     badges.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Succès"), el("ul", { class: "medals" }, [...badges].sort((a, b) => b.done - a.done).map(badge))),
     others.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))),
     data.mine && el("div", { class: "row" }, el("button", { class: "small", onclick: run(async () => { await api("/api/logout", {}); me = null; keepSeat(null); route(); }) }, "Se déconnecter")));
+}
+
+// Le pseudo LoL : il sert à vérifier les missions d'Among Legends après la partie.
+function drawRiot({ mine, riot }) {
+  if (!mine) return el("section", { class: "panel riot" }, el("h2", {}, "Sur League of Legends"), el("p", { class: "lol-name" }, riot.name));
+  const note = el("p", { role: "status", class: "muted" }, riot.checks ? "Après une partie d'Among Legends, le site retrouve votre game chez Riot et vérifie les missions tout seul. Ton pseudo est visible par les joueurs du site." : "Le site n'a pas de clé Riot pour l'instant : les missions restent sur déclaration.");
+  const input = el("input", { name: "riot", value: riot.name, placeholder: "Pseudo#EUW", maxlength: 24, autocomplete: "off", spellcheck: "false", "aria-label": "Ton pseudo LoL, avec ce qui suit le #" });
+  const save = name => run(async event => { const { said } = await api("/api/riot", { name: name ?? input.value }); if (name === "") input.value = ""; note.textContent = said; });
+  return el("section", { class: "panel riot" }, el("h2", {}, "Ton pseudo LoL"), el("form", { class: "tell", onsubmit: save() }, input, el("button", { class: "primary" }, "Relier")), note, riot.name && el("div", { class: "row" }, el("button", { class: "small", onclick: save("") }, "Oublier ce pseudo")));
 }
 
 // ── Règles ───────────────────────────────────────────────────────────────

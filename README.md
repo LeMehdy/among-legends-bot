@@ -81,6 +81,8 @@ Chaque joueur enregistre son tag avec `/tag definir Pseudo#TAG`. À la fin de la
 2. Mets la clé dans `RIOT_API_KEY` du fichier `.env`, puis relance le bot. Ne la partage jamais sur Discord.
 3. Hors d'Europe, règle `RIOT_REGION` (`americas`, `asia` ou `sea`).
 
+Le site utilise la même clé. Chacun relie son pseudo LoL dans son profil ou dans le salon d'Among Legends. Relance le site après avoir changé la clé.
+
 | Rôle | Vérification |
 | --- | --- |
 | Imposteur, Détective | Résultat de la partie |

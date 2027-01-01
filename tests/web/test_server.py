@@ -317,9 +317,10 @@ async def test_impostor_round_with_three_accounts_counts_in_its_own_scores(world
     for uid in game.seats:
         target = impostor if uid != impostor else next(other for other in game.seats if other != uid)
         assert (await by_name[game._name(uid)].post(url, action="vote", data={"who": str(target)}))[0] == 200
+    assert (await by_name[game._name(impostor)].post(url, action="guess", data={"text": "aucune idée"}))[0] == 200
     assert game.outcome == "meute"
     scores = await (await nox.client.get("/api/scores?game=imposteur")).json()
-    assert scores["game"] == "L'Imposteur" and sorted(row["points"] for row in scores["board"]) == [0, 2, 2]
+    assert scores["game"] == "L'Imposteur" and sorted(row["points"] for row in scores["board"]) == [0, 3, 3]
     for other in ("among-legends", "inconnu"):
         page = await (await nox.client.get(f"/api/scores?game={other}")).json()
         assert page["game"] == "Among Legends" and page["board"] == []

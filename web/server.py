@@ -18,6 +18,7 @@ from aiohttp.web_fileresponse import CONTENT_TYPES
 from game.storage import Storage
 from web.accounts import INVITE_ALPHABET, SESSION_SECONDS, Account, AccountError, Accounts
 from web.games.catalog import GAMES
+from web.riot_link import RiotLink
 from web.rooms import ActionError, RoomGame
 
 LOGGER = logging.getLogger(__name__)
@@ -66,8 +67,9 @@ class Client:
 
 
 class Site:
-    def __init__(self, storage: Storage, clock=time.time, keep_awake=lambda on: None):
+    def __init__(self, storage: Storage, clock=time.time, keep_awake=lambda on: None, riot: RiotLink | None = None):
         self.storage, self.accounts, self.clock = storage, Accounts(storage), clock
+        self.riot = riot or RiotLink(storage)
         self.rooms: dict[str, Room] = {}
         self.clients: set[Client] = set()
         self.keep_awake, self._awake, self._busy_at = keep_awake, False, 0.0
@@ -78,6 +80,8 @@ class Site:
     # ── Démarrage et arrêt ───────────────────────────────────────────────
     async def start(self) -> None:
         await self.accounts.setup()
+        await self.riot.setup()
+        RoomGame.riot = self.riot
         async with self.storage._lock:
             await self.storage._db.execute("CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, creator_id INTEGER NOT NULL, game_id TEXT NOT NULL, touched_at REAL NOT NULL, data TEXT NOT NULL)")
             await self.storage._db.commit()
@@ -103,6 +107,7 @@ class Site:
         for client in list(self.clients):
             await client.ws.close(code=WSCloseCode.GOING_AWAY, message=b"Server shutdown")
         self.keep_awake(False)
+        await self.riot.close()
 
     async def _tick_forever(self) -> None:
         while True:
@@ -299,6 +304,7 @@ class Site:
     async def delete_account(self, request):
         await self._only_admin(request)
         gone = await self.accounts.delete((await body(request, "name"))["name"])
+        await self.riot.unlink(gone)
         for client in [c for c in self.clients if c.account.id == gone]:
             await client.ws.close(code=WSCloseCode.POLICY_VIOLATION)
         await self._send_all()
@@ -346,7 +352,15 @@ class Site:
         account = await self.account(request)
         shown = await self.accounts.find(request.query.get("name") or account.name)
         pages = [await game.player_page(self.storage, shown.id) for game in GAMES.values()]
-        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "pages": pages})
+        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "riot": {"name": self.riot.name(shown.id), "checks": self.riot.ready}, "pages": pages})
+
+    async def link_riot(self, request):
+        """Relie un pseudo LoL au compte, ou l'oublie s'il est vide."""
+        account, text = await self.account(request), (await body(request, "name"))["name"]
+        if text.strip():
+            return web.json_response({"said": await self.riot.link(account.id, text)})
+        await self.riot.unlink(account.id)
+        return web.json_response({"said": "Ton pseudo LoL est oublié."})
 
     async def set_avatar(self, request):
         account = await self.account(request)
@@ -441,7 +455,7 @@ class Site:
         app = web.Application(middlewares=[guard], client_max_size=16 * 1024)
         app.add_routes([
             web.get("/", _page), web.get("/ws", self.websocket), web.get("/api/me", self.me), web.get("/api/scores", self.scores),
-            web.get("/api/profile", self.profile), web.post("/api/avatar", self.set_avatar),
+            web.get("/api/profile", self.profile), web.post("/api/avatar", self.set_avatar), web.post("/api/riot", self.link_riot),
             web.post("/api/signup", self.signup), web.post("/api/login", self.login), web.post("/api/logout", self.logout),
             web.post("/api/invite", self.renew_invite), web.post("/api/accounts/delete", self.delete_account),
             web.post("/api/resets", self.create_reset), web.post("/api/reset", self.use_reset),

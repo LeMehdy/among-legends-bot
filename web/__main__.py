@@ -13,9 +13,11 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 from game.storage import Storage
+from riot.client import RiotClient
 from web.accounts import AccountError, Accounts
 from web.awake import keep_awake
 from web.backup import save_every_day
+from web.riot_link import RiotLink
 from web.server import Site
 
 LOGGER = logging.getLogger("web")
@@ -24,7 +26,10 @@ ALREADY_OPEN = 3  # code de sortie lu par DOGaming.cmd : inutile de réessayer
 
 async def run(host: str, port: int, db_path: str) -> None:
     async with await Storage.open(db_path) as storage:
-        site = Site(storage, keep_awake=keep_awake)
+        key = os.environ.get("RIOT_API_KEY", "").strip()  # la même que celle du bot ; ne jamais l'écrire dans un message
+        riot = RiotLink(storage, RiotClient(key, os.environ.get("RIOT_REGION", "").strip().lower() or "europe") if key else None)
+        LOGGER.info("Missions LoL : %s", "vérifiées avec Riot" if key else "sur déclaration, RIOT_API_KEY est absente")
+        site = Site(storage, keep_awake=keep_awake, riot=riot)
         await site.start()
         runner = web.AppRunner(site.app(), access_log=None)
         await runner.setup()
