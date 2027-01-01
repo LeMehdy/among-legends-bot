@@ -10,7 +10,7 @@ import socket
 from pathlib import Path
 
 from aiohttp import web
-from dotenv import load_dotenv
+from dotenv import dotenv_values, find_dotenv, load_dotenv
 
 from game.storage import Storage
 from riot.client import RiotClient
@@ -24,11 +24,16 @@ LOGGER = logging.getLogger("web")
 ALREADY_OPEN = 3  # code de sortie lu par DOGaming.cmd : inutile de réessayer
 
 
+def riot_client() -> RiotClient | None:
+    """Relit la clé à chaque appel : elle peut changer dans le .env sans relancer le site. Ne jamais l'écrire dans un message."""
+    values = {**os.environ, **{name: value for name, value in dotenv_values(find_dotenv()).items() if value}}
+    key = values.get("RIOT_API_KEY", "").strip()
+    return RiotClient(key, values.get("RIOT_REGION", "").strip().lower() or "europe") if key else None
+
+
 async def run(host: str, port: int, db_path: str) -> None:
     async with await Storage.open(db_path) as storage:
-        key = os.environ.get("RIOT_API_KEY", "").strip()  # la même que celle du bot ; ne jamais l'écrire dans un message
-        riot = RiotLink(storage, RiotClient(key, os.environ.get("RIOT_REGION", "").strip().lower() or "europe") if key else None)
-        LOGGER.info("Missions LoL : %s", "vérifiées avec Riot" if key else "sur déclaration, RIOT_API_KEY est absente")
+        riot = RiotLink(storage, riot_client(), renew=riot_client)
         site = Site(storage, keep_awake=keep_awake, riot=riot)
         await site.start()
         runner = web.AppRunner(site.app(), access_log=None)
@@ -41,6 +46,7 @@ async def run(host: str, port: int, db_path: str) -> None:
                 raise SystemExit(ALREADY_OPEN)
             site.start_ticker()
             LOGGER.info("Site ouvert sur http://localhost:%s", port)
+            LOGGER.info("Missions LoL : %s", {"ok": "vérifiées avec Riot", "none": "sur déclaration, RIOT_API_KEY est absente", "refused": "sur déclaration, Riot refuse la clé", "down": "Riot ne répond pas pour l'instant"}[await riot.check()])
             LOGGER.info("Code d'invitation pour s'inscrire : %s", await site.accounts.invite_code())
             await save_every_day(db_path, [Path(db_path).parent / "sauvegardes", *([Path(extra)] if (extra := os.environ.get("SITE_BACKUP_DIR", "").strip()) else [])])
         finally:

@@ -151,6 +151,14 @@ async function rescue(name) {
   box.showModal();
 }
 
+// La clé elle-même ne passe jamais par la page : le serveur dit seulement si Riot l'accepte.
+const RIOT_KEY = { ok: ["good", "La clé marche. Les missions d'Among Legends sont vérifiées après chaque partie."], none: ["muted", "Aucune clé dans le fichier .env du site. Les missions restent sur déclaration."], refused: ["bad", "Riot refuse la clé : elle a expiré ou elle est mal copiée. Mets-en une nouvelle dans le fichier .env du site, enregistre, puis vérifie à nouveau."], down: ["muted", "Riot ne répond pas pour l'instant. Réessaie dans quelques minutes."] };
+function riotKey() {
+  const said = el("p", { role: "status", class: "muted" }, "Elle sert à vérifier les missions après une partie. Une clé de développement expire au bout de 24 heures.");
+  const check = run(async () => { said.className = "muted"; said.textContent = "Je demande à Riot…"; const [tone, text] = RIOT_KEY[(await api("/api/riot/check", {})).state]; said.className = tone; said.textContent = text; });
+  return el("section", { class: "panel" }, el("h2", {}, "La clé Riot"), said, el("div", { class: "row" }, el("button", { class: "small", onclick: check }, "Vérifier la clé")));
+}
+
 async function drawAdmin() {
   const here = location.hash;
   Object.assign(me, await api("/api/me"));
@@ -164,6 +172,7 @@ async function drawAdmin() {
     el("section", { class: "stack" }, el("h2", {}, "Les comptes"), me.players.length ? el("ul", { class: "ranks accounts" }, me.players.map(name => el("li", {}, dog(name), el("strong", {}, playerLink(name)),
       el("button", { class: "small", onclick: run(() => rescue(name)) }, "Mot de passe oublié"),
       me.manage && el("button", { class: "small danger", onclick: run(async () => { if (await ask(`Supprimer le compte de ${name} pour toujours ? Il ne pourra plus se connecter et quittera les classements.`, "Supprimer le compte")) { await api("/api/accounts/delete", { name }); await drawAdmin(); } }) }, "Supprimer")))) : el("p", { class: "bubble" }, "Personne d'autre n'a encore de compte.")),
+    riotKey(),
     el("section", { class: "panel" }, el("h2", {}, "Tester un jeu seul"), el("p", { class: "muted" }, "Des robots remplissent le salon et tu peux jouer à la place de chacun. Rien ne compte dans le classement."),
       el("div", { class: "row" }, me.games.map(game => el("button", { class: "small", onclick: test(game) }, `Tester ${game.name}`)))));
 }

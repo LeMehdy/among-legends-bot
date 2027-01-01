@@ -81,7 +81,7 @@ Crée un salon où `@everyone` ne peut pas écrire, puis donne au bot les droits
 Chaque joueur enregistre son tag avec `/tag definir Pseudo#TAG`. À la fin de la partie, le bot la cherche chez Riot, indique victoire ou défaite, vérifie les missions qu'il peut prouver et affiche le détail avec les résultats.
 
 1. Connecte-toi sur <https://developer.riotgames.com> et enregistre un projet personnel (« Personal API Key »). La clé de développement affichée à la connexion marche aussi, mais elle expire toutes les 24 heures.
-2. Mets la clé dans `RIOT_API_KEY` du fichier `.env`, puis relance le bot. Ne la partage jamais sur Discord.
+2. Mets la clé dans `RIOT_API_KEY` du fichier `.env`, puis relance le bot. Pour le site, pas besoin de le relancer : le bouton « Vérifier la clé » de l'espace admin relit le fichier et dit si Riot l'accepte. Ne la partage jamais sur Discord.
 3. Hors d'Europe, règle `RIOT_REGION` (`americas`, `asia` ou `sea`).
 
 Le site utilise la même clé. Chacun relie son pseudo LoL dans son profil ou dans le salon d'Among Legends. Relance le site après avoir changé la clé.

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from riot.client import RiotClient, RiotError, RiotNotFound
+from riot.client import RiotClient, RiotError, RiotKeyError, RiotNotFound
 from riot.finder import find_match
 from riot.store import RiotId, TagStore, TagTaken, parse_riot_id
 from web.rooms import ActionError
@@ -16,8 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RiotLink:
-    def __init__(self, storage, client: RiotClient | None = None):
+    def __init__(self, storage, client: RiotClient | None = None, renew=None):
         self.store, self.client, self._db = TagStore(storage), client, storage._db
+        self._renew = renew  # donne un client avec la clé du moment
         self.names: dict[int, RiotId] = {}  # gardé en mémoire : chaque écran de salon en a besoin
         self.order_checks: dict[str, dict] = {}
 
@@ -33,6 +34,24 @@ class RiotLink:
     async def close(self) -> None:
         if self.client:
             await self.client.close()
+
+    async def check(self) -> str:
+        """Essaie la clé du moment chez Riot : ok, none (absente), refused (refusée) ou down (pas de réponse)."""
+        if self._renew:
+            old, self.client = self.client, self._renew()
+            if old:
+                await old.close()
+        if self.client is None:
+            return "none"
+        try:
+            await self.client.puuid("Riot", "EUW")
+        except RiotNotFound:
+            pass  # Riot a répondu : la clé marche
+        except RiotKeyError:
+            return "refused"
+        except RiotError:
+            return "down"
+        return "ok"
 
     def name(self, user_id: int) -> str | None:
         return str(self.names[user_id]) if user_id in self.names else None

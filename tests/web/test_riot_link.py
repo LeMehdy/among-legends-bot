@@ -3,7 +3,7 @@ import asyncio
 import json
 
 from game.engine import Phase
-from riot.client import RiotKeyError, RiotNotFound
+from riot.client import RiotError, RiotKeyError, RiotNotFound
 from tests.riot.test_checks import START, make_data
 from tests.web.test_rooms_life import table
 from tests.web.test_server import world  # noqa: F401
@@ -144,3 +144,17 @@ async def test_nothing_is_searched_without_names_or_key(world):
     room, people, clock, client, url = await playing(world, linked=0)
     await spin(world[0], clock)
     assert room.game.check == {} and client.asked == 0
+
+
+async def test_admin_checks_the_key_without_a_restart(world):
+    site, player, *_ = world
+    chef, nox = await player("Chef"), await player("Nox")
+    await site.accounts.make_admin("Chef")
+    assert (await nox.post("/api/riot/check"))[0] == 400
+    assert (await chef.post("/api/riot/check"))[1] == {"state": "none"}
+    fresh = FakeRiot()
+    site.riot._renew = lambda: fresh
+    for error, state in ((None, "ok"), (RiotNotFound("404"), "ok"), (RiotKeyError("401"), "refused"), (RiotError("500"), "down")):
+        fresh.error = error
+        assert (await chef.post("/api/riot/check"))[1] == {"state": state}
+    assert site.riot.ready

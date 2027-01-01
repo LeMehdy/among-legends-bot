@@ -422,6 +422,10 @@ class Site:
         pages = [{"id": game.game_id, **await game.player_page(self.storage, shown.id)} for game in GAMES.values()]
         return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "riot": {"name": self.riot.name(shown.id), "checks": self.riot.ready}, "pages": pages, "trophies": trophies(pages)})
 
+    async def check_riot(self, request):
+        await self._only_admin(request)
+        return web.json_response({"state": await self.riot.check()})
+
     async def link_riot(self, request):
         """Relie un pseudo LoL au compte, ou l'oublie s'il est vide."""
         account, text = await self.account(request), (await body(request, "name"))["name"]
@@ -523,7 +527,7 @@ class Site:
         app = web.Application(middlewares=[guard], client_max_size=16 * 1024)
         app.add_routes([
             web.get("/", _page), web.get("/ws", self.websocket), web.get("/api/me", self.me), web.get("/api/scores", self.scores),
-            web.get("/api/profile", self.profile), web.post("/api/avatar", self.set_avatar), web.post("/api/riot", self.link_riot),
+            web.get("/api/profile", self.profile), web.post("/api/avatar", self.set_avatar), web.post("/api/riot", self.link_riot), web.post("/api/riot/check", self.check_riot),
             web.post("/api/signup", self.signup), web.post("/api/login", self.login), web.post("/api/logout", self.logout),
             web.post("/api/invite", self.renew_invite), web.post("/api/accounts/delete", self.delete_account),
             web.post("/api/resets", self.create_reset), web.post("/api/reset", self.use_reset),
