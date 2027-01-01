@@ -136,6 +136,7 @@ class RoomGame(ABC):
         dial (cadran à curseur, voir web/static/dial.js),
         bomb (Bomb Party, voir web/static/bomb.js),
         sketch (dessin à deviner, voir web/static/sketch.js),
+        circle (tour de table avec indices et vote, voir web/static/den.js),
         trivia (Cash, Carré ou Duo, voir web/static/trivia.js),
         quiz (question à quatre réponses, voir web/static/quiz.js),
         calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].

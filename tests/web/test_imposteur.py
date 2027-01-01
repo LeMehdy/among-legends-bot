@@ -124,17 +124,19 @@ async def test_clue_rules(storage):
         await act(room, 2, "clue", text="tigre")
     await act(room, 2, "clue", text="savane")
     await act(room, 4, "clue", text="lion")
-    assert room.view(9, T0)["board"]["rows"]
+    assert [seat["clues"] for seat in room.view(9, T0)["circle"]["seats"] if seat["id"] == 2] == [[["Tour 1", "savane"]]]
 
 
 async def test_pack_wins_when_the_impostor_is_out(storage):
     room = await started(storage)
     await give_clues(room)
     await vote(room, p1=2, p2=1, p3=2, p4=2)
-    assert (room.phase, room.outcome, room.points) == ("result", MEUTE, {1: 2, 3: 2, 4: 2} if room.seats else None)
+    assert room.phase == "guess" and "imposteur" in room.news
+    await act(room, 2, "guess", text="puma")
+    assert (room.phase, room.outcome, room.points) == ("result", MEUTE, {1: 3, 3: 3, 4: 3})
     assert "Tigre" in room.view(3, T0)["headline"]
     board = (await WordImpostor.score_page(storage, 1))["board"]
-    assert {row["user_id"]: row["points"] for row in board} == {1: 2, 2: 0, 3: 2, 4: 2}
+    assert {row["user_id"]: row["points"] for row in board} == {1: 3, 2: 0, 3: 3, 4: 3}
     page = await WordImpostor.player_page(storage, 1)
     assert page["stats"][0] == ["Manches gagnées", "1/1"] and page["stats"][-1][1] == "1/1" and page["history"]
 
@@ -147,7 +149,7 @@ async def test_wrong_votes_go_on_until_one_is_left(storage):
     assert "Lion" not in json.dumps(room.view(2, T0)) and offered(room, 3) == {}
     await give_clues(room)
     await vote(room, p1=4, p2=4, p4=2)
-    assert room.outcome == "infiltres" and room.points == {2: 3}
+    assert room.outcome == "infiltres" and room.points == {2: 4, 3: 1}  # deux éliminations évitées, et un bon flair chez Sam
 
 
 @pytest.mark.parametrize("answer,wins", [("le lion", True), ("lionn", True), ("tigre", False)])
@@ -158,7 +160,7 @@ async def test_saddoggo_gets_one_guess(storage, answer, wins):
     assert room.phase == "guess" and "guess" not in offered(room, 1)
     await act(room, 5, "guess", text=answer)
     if wins:
-        assert room.outcome == SADDOGGO and room.points == {5: 3}
+        assert room.outcome == SADDOGGO and room.points == {5: 3, 2: 1, 1: 1, 3: 1, 4: 1}
     else:
         assert room.phase == "clues" and room._alive and 5 not in [uid for uid, _ in room.queue]
 
@@ -174,7 +176,23 @@ async def test_finding_the_impostor_is_not_enough_with_a_saddoggo(storage):
     room = await started(storage, players=5, sad=5)
     await give_clues(room)
     await vote(room, p1=2, p2=1, p3=2, p4=2, p5=2)
-    assert room.phase == "clues" and "était l'imposteur" in room.news
+    assert room.phase == "guess" and "guess" in offered(room, 2)
+    await act(room, 2, "guess", text="lion")
+    assert room.phase == "clues" and "était l'imposteur" in room.news and "lion" not in json.dumps(room.view(5, T0), ensure_ascii=False).lower()  # le SadDoggo ne l'apprend pas
+    await give_clues(room)
+    await vote(room, p1=5, p3=5, p4=5, p5=1)
+    await act(room, 5, "guess", text="puma")
+    assert room.outcome == MEUTE and room.points[2] == 1 and room.points[1] == 3
+    assert {row["user_id"]: row["wins"] for row in (await WordImpostor.score_page(storage, 1))["board"]} == {1: 1, 2: 0, 3: 1, 4: 1, 5: 0}
+
+
+async def test_old_scores_keep_their_wins(tmp_path):
+    async with await Storage.open(str(tmp_path / "s.db")) as old:
+        await old._db.execute("CREATE TABLE imposteur_players(round_id INTEGER NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, good_votes INTEGER NOT NULL, votes INTEGER NOT NULL, points INTEGER NOT NULL, PRIMARY KEY(round_id,user_id))")
+        await old._db.execute("INSERT INTO imposteur_players VALUES(1,1,'Nox','meute',1,1,2),(1,2,'Lila','imposteur',0,1,0)")
+        for _ in range(2):
+            await WordImpostor.setup(old)
+        assert {row["name"]: row["wins"] for row in (await WordImpostor.score_page(old, 1))["board"]} == {"Nox": 1, "Lila": 0}
 
 
 async def test_two_ties_eliminate_nobody(storage):

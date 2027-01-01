@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from web.rooms import ActionError, PartyGame, action, check_action, field
+from web.rooms import ActionError, PartyGame, action, check_action, field, together
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ WAIT = {"clues": 60, "vote": 120, "guess": 60, "result": 60}  # après ce délai
 RECENT_ROUNDS = 300  # un mot ne revient pas avant ce nombre de manches, sauf si les thèmes choisis sont épuisés
 MAX_CLUE = 25
 MEUTE, IMPOSTEUR, SADDOGGO = "meute", "imposteur", "saddoggo"
-MEUTE_POINTS, INFILTRE_POINTS = 2, 3
+WIN, FLAIR, SURVIVED, LASTED, STOLEN, CONSOLED = 2, 1, 1, 2, 3, 1  # meute gagnante, infiltré visé dès le premier vote, élimination évitée, encore là à la fin, mot deviné par le SadDoggo, par l'imposteur
 SADDOGGO_MIN = 4
 LABELS = {"lobby": "Lobby", "clues": "Indices", "vote": "Vote", "guess": "Dernière chance", "result": "Résultat", "over": "Terminé"}
 WAS = {MEUTE: "était dans la meute", IMPOSTEUR: "était l'imposteur", SADDOGGO: "était le SadDoggo"}
@@ -71,14 +71,14 @@ class WordImpostor(PartyGame):
     game_id = "imposteur"
     game_name = "L'Imposteur"
     MAX_PLAYERS, LABELS, WAIT = MAX_PLAYERS, LABELS, WAIT
-    SAVED = ("themes", "turns", "saddoggo", "word", "other", "theme", "roles", "seats", "out", "columns", "queue", "clues", "suspects", "votes", "tally", "guess", "outcome",
-             "points", "used", "news")
+    SAVED = ("themes", "turns", "saddoggo", "word", "other", "theme", "roles", "seats", "out", "columns", "queue", "clues", "suspects", "votes", "tally", "guesses", "found", "outcome",
+             "gains", "used", "news", "ballot", "survived", "sharp")
     KEPT = ("themes", "turns", "saddoggo", "used")
 
     def __init__(self, storage):
         super().__init__(storage)
         self.themes, self.turns, self.saddoggo = ["Animaux", "Nourriture", "Objets du quotidien"], 1, False
-        self.word = self.other = self.theme = self.guess = self.outcome = self.news = ""
+        self.word = self.other = self.theme = self.outcome = self.news = ""
         self.roles: dict[int, str] = {}
         self.seats: list[int] = []  # joueurs de la manche, dans l'ordre de passage
         self.out: list[int] = []  # éliminés
@@ -88,7 +88,12 @@ class WordImpostor(PartyGame):
         self.suspects: list[int] = []  # joueurs contre qui on peut voter
         self.votes: dict[int, int] = {}
         self.tally: dict[int, list[int]] = {}  # [bons votes, votes] de la manche
-        self.points: dict[int, int] = {}  # de la manche
+        self.gains: dict[int, list[list]] = {}  # [raison, points] de la manche
+        self.guesses: dict[int, str] = {}  # mot tenté par un infiltré éliminé
+        self.found: list[int] = []  # ceux qui ont trouvé
+        self.ballot: dict[int, int] = {}  # le dernier vote compté
+        self.survived: dict[int, int] = {}  # éliminations évitées par chaque infiltré
+        self.sharp: list[int] = []  # membres de la meute qui ont visé un infiltré dès le premier vote
         self.used: list[str] = []
 
     @classmethod
@@ -96,6 +101,10 @@ class WordImpostor(PartyGame):
         async with storage._lock:
             await storage._db.execute("CREATE TABLE IF NOT EXISTS imposteur_rounds(id INTEGER PRIMARY KEY, played_at REAL NOT NULL, theme TEXT NOT NULL, word TEXT NOT NULL, other TEXT NOT NULL, outcome TEXT NOT NULL)")
             await storage._db.execute("CREATE TABLE IF NOT EXISTS imposteur_players(round_id INTEGER NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, good_votes INTEGER NOT NULL, votes INTEGER NOT NULL, points INTEGER NOT NULL, PRIMARY KEY(round_id,user_id))")
+            columns = [row["name"] for row in await (await storage._db.execute("PRAGMA table_info(imposteur_players)")).fetchall()]
+            if "won" not in columns:  # avant, marquer des points voulait dire gagner
+                await storage._db.execute("ALTER TABLE imposteur_players ADD COLUMN won INTEGER NOT NULL DEFAULT 0")
+                await storage._db.execute("UPDATE imposteur_players SET won=points>0")
             await storage._db.commit()
         cls.private = Path((await (await storage._db.execute("PRAGMA database_list")).fetchone())["file"] or ".").parent / PRIVATE_THEMES
 
@@ -106,6 +115,10 @@ class WordImpostor(PartyGame):
     def _alive(self) -> list[int]:
         return [uid for uid in self.seats if uid not in self.out]
 
+    @property
+    def points(self) -> dict[int, int]:
+        return {uid: sum(n for _, n in lines) for uid, lines in self.gains.items() if lines}
+
     def _holder(self, role: str) -> int | None:
         return next((uid for uid in self.seats if self.roles[uid] == role), None)
 
@@ -115,7 +128,7 @@ class WordImpostor(PartyGame):
         ended = self.phase in ("result", "over")
         sad = not ended and self.roles.get(user_id) == SADDOGGO and user_id in self.seats
         view = {"phase": LABELS[self.phase], "intro": self._intro(), "headline": self._headline(user_id), "headline_image": "dog12" if sad else None, "calm": True,
-                "players": self._players(), "size": MAX_PLAYERS, "elapsed": None, "cards": [], "actions": self._actions(user_id), "board": self._board()}
+                "players": self._players(), "size": MAX_PLAYERS, "elapsed": None, "cards": [], "actions": self._actions(user_id), "circle": self._circle(user_id)}
         if ended:
             view.update(self._results())
         return view
@@ -133,13 +146,13 @@ class WordImpostor(PartyGame):
         elif self.phase == "vote":
             lines.append("Débattez, puis votez pour éliminer quelqu'un." if len(self.suspects) == len(self._alive) else "Votez à nouveau, seulement parmi les suspects.")
         else:
-            lines.append("S'il devine le mot de la meute, il gagne.")
+            lines.append(f"{self._name(self.out[-1])} a une dernière chance : deviner le mot de la meute.")
         return "\n".join(line for line in lines if line)
 
     def _headline(self, user_id: int) -> str | None:
         if self.phase in ("result", "over"):
             sad, fake = self._holder(SADDOGGO), self._name(self._holder(IMPOSTEUR))
-            won = {MEUTE: "La meute gagne !", "infiltres": f"{' et '.join(self._name(uid) for uid in self._alive if self.roles[uid] != MEUTE)} gagne{'nt' if sum(self.roles[uid] != MEUTE for uid in self._alive) > 1 else ''} !",
+            won = {MEUTE: "La meute gagne !", "infiltres": f"{together([self._name(uid) for uid in self._alive if self.roles[uid] != MEUTE])} gagne{'nt' if sum(self.roles[uid] != MEUTE for uid in self._alive) > 1 else ''} !",
                    SADDOGGO: f"{self._name(sad)} a deviné le mot et gagne !"}[self.outcome]
             return f"{won}\nLa meute avait « {self.word} ».\n{fake} avait « {self.other} »."
         if self.phase == "lobby" or user_id not in self.seats:
@@ -162,24 +175,28 @@ class WordImpostor(PartyGame):
             rows.append({"id": uid, "name": name, "tags": tags})
         return rows
 
-    def _board(self):
-        """Tous les indices donnés, visibles par tout le monde."""
-        if not self.seats or self.phase == "lobby":
+    def _circle(self, user_id: int):
+        """La table : chacun sa place, ses indices en bulles, et le dernier vote. `own` : les actions faites sur la table."""
+        if not self.seats or self.phase in ("lobby", "over"):
             return None
-        said = {(uid, column): text for uid, column, text in self.clues}
-        current = self.queue[0] if self.queue else None
-        return {"title": "Les indices", "head": self.columns,
-                "rows": [{"name": self._name(uid), "active": bool(current) and current[0] == uid, "out": f"Éliminé, {WAS[self.roles[uid]]}" if uid in self.out else None,
-                          "cells": ["…" if current == [uid, c] else said.get((uid, c), "") for c in range(len(self.columns))]} for uid in self.seats]}
+        ended, offered = self.phase == "result", self._actions(user_id)
+        can = next((a["id"] for a in offered if a["id"] in ("clue", "vote", "guess")), None)
+        role = self.roles.get(user_id) if user_id in self.seats else None
+        speaking = self.queue[0][0] if self.queue else None
+        seats = [{"id": uid, "name": self._name(uid), "me": uid == user_id, "speaking": uid == speaking, "clues": [[self.columns[c], text] for who, c, text in self.clues if who == uid],
+                  "out": uid in self.out, "role": self.roles[uid] if ended or uid in self.out else None, "guessing": self.phase == "guess" and uid == self.out[-1],
+                  "voted": self.phase == "vote" and uid in self.votes, "choice": can == "vote" and uid in self.suspects and uid != user_id,
+                  "against": [self._name(voter) for voter, target in self.ballot.items() if target == uid]} for uid in self.seats]
+        return {"number": self.number, "step": self.phase, "turn": self.columns[-1], "theme": self.theme, "news": self.news, "sad": role == SADDOGGO,
+                "word": {MEUTE: self.word, IMPOSTEUR: self.other}.get(role), "can": can, "mine": self.votes.get(user_id), "max": 60 if can == "guess" else MAX_CLUE, "seats": seats, "own": ["clue", "vote", "guess"]}
 
     def _results(self):
         scores = []
         for uid, name in self._ranking():
             played = uid in self.seats
-            scores.append({"name": name, "total": self.total.get(uid, 0), "detail": ROLES[self.roles[uid]] if played else "N'a pas joué cette manche", "lines": [["Cette manche", self.points.get(uid, 0)]] if played else []})
-        rows = [{"name": self._name(uid), "cells": [{"text": self._name(self.votes[uid]), "good": self.roles[self.votes[uid]] != MEUTE}]} for uid in self.seats if uid in self.votes]
-        notes = [{"title": "La dernière chance du SadDoggo", "text": f"{self._name(self._holder(SADDOGGO))} a proposé : {self.guess}"}] if self.guess else []
-        return {"scores": scores, "table": {"title": "Le dernier vote", "head": ["A voté contre"], "rows": rows} if rows else None, "notes": notes}
+            scores.append({"name": name, "total": self.total.get(uid, 0), "detail": ROLES[self.roles[uid]] if played else "N'a pas joué cette manche", "lines": self.gains.get(uid) or [["Cette manche", 0]] if played else []})
+        notes = [{"title": f"La dernière chance de {self._name(uid)}", "text": f"A proposé « {text} » : {'trouvé !' if uid in self.found else 'raté.'}"} for uid, text in self.guesses.items()]
+        return {"scores": scores, "table": None, "notes": notes}
 
     # ── Actions proposées ────────────────────────────────────────────────
     def _settings(self):
@@ -209,7 +226,7 @@ class WordImpostor(PartyGame):
                 out.append(action("vote", "Voter" if mine is None else "Changer mon vote", kind="primary" if mine is None else "plain",
                                   fields=[field("who", "Qui veux-tu éliminer ?", [(uid, self._name(uid)) for uid in self.suspects if uid != user_id], None if mine is None else str(mine))]))
             if self.phase == "guess" and user_id == self.out[-1]:
-                out.append(action("guess", "Tenter ma chance", kind="primary", note="Un seul essai. Les petites fautes sont acceptées.", fields=[field("text", "Quel est le mot de la meute ?", max=60)]))
+                out.append(action("guess", "Tenter ma chance", kind="primary", note=f"Un seul essai, pour {STOLEN if self.roles[user_id] == SADDOGGO else CONSOLED} point{'s' if self.roles[user_id] == SADDOGGO else ''}. Les petites fautes sont acceptées.", fields=[field("text", "Quel est le mot de la meute ?", max=60)]))
             if self.stalled:
                 out.append(action("skip", {"clues": f"Passer le tour de {self._name(self.queue[0][0]) if self.queue else ''}", "vote": "Compter les votes sans attendre", "guess": "Continuer sans attendre"}[self.phase],
                                   confirm="On continue sans attendre ?"))
@@ -241,8 +258,9 @@ class WordImpostor(PartyGame):
         self.seats = [uid for uid, _ in self.players]
         random.shuffle(self.seats)
         self._deal()
-        self.out, self.columns, self.clues, self.votes, self.tally, self.points = [], [], [], {}, {}, {}
-        self.guess = self.outcome = self.news = ""
+        self.out, self.columns, self.clues, self.votes, self.tally, self.gains = [], [], [], {}, {}, {}
+        self.guesses, self.found, self.ballot, self.survived, self.sharp = {}, [], {}, {}, []
+        self.outcome = self.news = ""
         self.number += 1
         self._ask_clues(now, "🎭 Nouvelle manche", "Regarde ta carte sur le site.")
 
@@ -325,11 +343,13 @@ class WordImpostor(PartyGame):
         for voter, target in self.votes.items():
             good, votes = self.tally.get(voter, [0, 0])
             self.tally[voter] = [good + (self.roles[target] != MEUTE), votes + 1]
+        if not self.ballot:
+            self.sharp = [voter for voter, target in self.votes.items() if self.roles[voter] == MEUTE and self.roles[target] != MEUTE]
+        self.ballot = dict(self.votes)
         counts = Counter(self.votes.values())
         top = [uid for uid in self.seats if counts[uid] and counts[uid] == max(counts.values())]
         if len(top) > 1 and self.columns[-1] != "Égalité":
-            names = f"{', '.join(map(self._name, top[:-1]))} et {self._name(top[-1])}"
-            self.news = f"Égalité entre {names} : un indice de plus chacun."
+            self.news = f"Égalité entre {together([self._name(uid) for uid in top])} : un indice de plus chacun."
             self._ask_clues(now, "⚖️ Égalité", "Les suspects donnent un indice de plus.", top)
         elif len(top) != 1:
             self.news = "Personne n'est éliminé. On repart pour un tour."
@@ -337,7 +357,10 @@ class WordImpostor(PartyGame):
         else:
             self.out.append(top[0])
             self.news = f"{self._name(top[0])} est éliminé et {WAS[self.roles[top[0]]]}."
-            if self.roles[top[0]] == SADDOGGO:
+            for uid in self._alive:
+                if self.roles[uid] != MEUTE:
+                    self.survived[uid] = self.survived.get(uid, 0) + 1
+            if self.roles[top[0]] != MEUTE:
                 self._step("guess", now)
                 self.tell(top[0], "🔎 Démasqué", "Il te reste une chance : devine le mot de la meute.", now)
             else:
@@ -354,13 +377,17 @@ class WordImpostor(PartyGame):
             self._ask_clues(now, "🎤 Nouveau tour", self.news)
 
     async def _do_guess(self, user_id, name, values, now):
-        self.guess = values["text"][:60]
+        text, role = values["text"][:60], self.roles[user_id]
+        self.guesses[user_id] = text
         others = [word for pair in load_themes(self.private).get(self.theme, []) for word in pair]
-        if is_the_word(self.guess, self.word, others):
+        if right := is_the_word(text, self.word, others):
+            self.found.append(user_id)
+        if right and role == SADDOGGO:
             await self._end_round(SADDOGGO, now)
-        else:
-            self.news += f" Il a proposé « {self.guess} » : raté."
-            await self._go_on(now)
+            return
+        # Le bon mot ne s'affiche pas tout de suite : un SadDoggo encore en jeu n'aurait qu'à le lire.
+        self.news += f" Il a proposé « {text} » : raté." if role == SADDOGGO else " Il a tenté un mot : réponse à la fin de la manche."
+        await self._go_on(now)
 
     async def _do_skip(self, user_id, name, values, now):
         if self.phase == "clues":
@@ -372,12 +399,21 @@ class WordImpostor(PartyGame):
 
     async def _end_round(self, outcome, now):
         self.outcome = outcome
-        if outcome == MEUTE:
-            self.points = {uid: MEUTE_POINTS for uid in self.seats if self.roles[uid] == MEUTE}
-        elif outcome == SADDOGGO:
-            self.points = {self._holder(SADDOGGO): INFILTRE_POINTS}
-        else:
-            self.points = {uid: INFILTRE_POINTS for uid in self._alive if self.roles[uid] != MEUTE}
+        self.gains = {uid: [] for uid in self.seats}
+        for uid in self.seats:
+            lines = self.gains[uid]
+            if self.roles[uid] == MEUTE:
+                if outcome == MEUTE:
+                    lines.append(["La meute gagne", WIN])
+                if uid in self.sharp:
+                    lines.append(["Bon flair au premier vote", FLAIR])
+                continue
+            if times := self.survived.get(uid, 0):
+                lines.append([f"{times} élimination{'s' if times > 1 else ''} évitée{'s' if times > 1 else ''}", times * SURVIVED])
+            if uid in self.found:
+                lines.append(["Mot de la meute deviné", STOLEN if self.roles[uid] == SADDOGGO else CONSOLED])
+            elif outcome == "infiltres" and uid not in self.out:
+                lines.append(["Encore là à la fin", LASTED])
         self._count_points(self.points)
         self._step("result", now)
         for uid in self.seats:
@@ -388,10 +424,14 @@ class WordImpostor(PartyGame):
             except Exception:
                 LOGGER.exception("Manche de l'imposteur non enregistrée")
 
+    def _won(self, user_id: int) -> bool:
+        role = self.roles[user_id]
+        return role == self.outcome or (self.outcome == "infiltres" and role != MEUTE and user_id not in self.out)
+
     async def _record(self, now):
         async with self.storage._lock:
             row = await self.storage._db.execute("INSERT INTO imposteur_rounds(played_at,theme,word,other,outcome) VALUES(?,?,?,?,?)", (now, self.theme, self.word, self.other, self.outcome))
-            await self.storage._db.executemany("INSERT INTO imposteur_players VALUES(?,?,?,?,?,?,?)", [(row.lastrowid, uid, self._name(uid), self.roles[uid], *self.tally.get(uid, [0, 0]), self.points.get(uid, 0)) for uid in self.seats])
+            await self.storage._db.executemany("INSERT INTO imposteur_players(round_id,user_id,name,role,good_votes,votes,points,won) VALUES(?,?,?,?,?,?,?,?)", [(row.lastrowid, uid, self._name(uid), self.roles[uid], *self.tally.get(uid, [0, 0]), self.points.get(uid, 0), self._won(uid)) for uid in self.seats])
             await self.storage._db.commit()
 
     # ── Parties de test ──────────────────────────────────────────────────
@@ -428,8 +468,7 @@ class WordImpostor(PartyGame):
     @classmethod
     async def score_page(cls, storage, user_id: int) -> dict[str, Any]:
         db = storage._db
-        # Gagner : marquer des points dans la manche.
-        rows = await (await db.execute("SELECT user_id,MAX(name) name,SUM(points) points,COUNT(*) games,SUM(points>0) wins FROM imposteur_players GROUP BY user_id ORDER BY points DESC,name COLLATE NOCASE LIMIT 50")).fetchall()
+        rows = await (await db.execute("SELECT user_id,MAX(name) name,SUM(points) points,COUNT(*) games,SUM(won) wins FROM imposteur_players GROUP BY user_id ORDER BY points DESC,name COLLATE NOCASE LIMIT 50")).fetchall()
         history = []
         for item in await (await db.execute("SELECT * FROM imposteur_rounds ORDER BY id DESC LIMIT 12")).fetchall():
             players = await (await db.execute("SELECT name,role,points FROM imposteur_players WHERE round_id=? ORDER BY points DESC,name", (item["id"],))).fetchall()
@@ -442,8 +481,8 @@ class WordImpostor(PartyGame):
         by_role = {role: [row for row in rows if row["role"] == role] for role in ROLES}
 
         def won(some):
-            return f"{sum(row['points'] > 0 for row in some)}/{len(some)}"
+            return f"{sum(row['won'] for row in some)}/{len(some)}"
         stats = [] if not rows else [["Manches gagnées", won(rows)], ["Points", str(sum(row["points"] for row in rows))], ["Gagnées en imposteur", won(by_role[IMPOSTEUR])], ["Gagnées en SadDoggo", won(by_role[SADDOGGO])],
                                      ["Bons votes dans la meute", f"{sum(row['good_votes'] for row in by_role[MEUTE])}/{sum(row['votes'] for row in by_role[MEUTE])}"]]
-        history = [{"date": row["played_at"] * 1000, "won": row["points"] > 0, "role": f"{row['word']}, {ROLES[row['role']]}", "points": row["points"]} for row in rows[:8]]
+        history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": f"{row['word']}, {ROLES[row['role']]}", "points": row["points"]} for row in rows[:8]]
         return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}

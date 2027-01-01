@@ -1,6 +1,7 @@
 // Affiche ce que le serveur décrit. Aucune règle de jeu ici : un nouveau jeu n'a pas besoin de toucher à ce fichier.
 import * as alerts from "./alerts.js";
 import { createBomb } from "./bomb.js";
+import { createDen } from "./den.js";
 import { createDial } from "./dial.js";
 import { ask, calmMotion, el } from "./dom.js";
 import { GAMES } from "./games.js";
@@ -16,7 +17,7 @@ import { createTrivia } from "./trivia.js";
 
 const $ = id => document.getElementById(id);
 // Plateaux qui gardent leur élément pendant toute la partie. La clé est celle de l'état envoyé par le serveur, et `own` y liste les actions que le plateau dessine lui-même.
-const BOARDS = { sketch: createSketch };
+const BOARDS = { sketch: createSketch, circle: createDen };
 const boards = {};
 let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, bomb = null, quiz = null, trivia = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
 try { seat = JSON.parse(sessionStorage.seat || "null"); } catch { /* stockage bloqué */ }
@@ -219,7 +220,7 @@ function drawRoom() {
     el("h1", {}, game), el("div", { class: "row" }, el("strong", { class: "phase" }, phase === "Lobby" ? "Salon" : phase), timed && el("strong", { id: "clock", class: "phase" })), intro && el("p", { class: "bubble" }, intro)]);
   clock();
   // En grand : la phrase choisie par le jeu, sinon le dernier ordre reçu pendant une partie chronométrée. Une fiche se suffit à elle-même.
-  const big = state.sheet ? null : state.headline ?? (state.elapsed !== null ? state.messages[0]?.text || "En attente du prochain ordre." : null);
+  const big = state.sheet || (state.circle && !state.scores) ? null : state.headline ?? (state.elapsed !== null ? state.messages[0]?.text || "En attente du prochain ordre." : null);
   zone("latest", [big, state.headline_image], ([text, image]) => {
     if (text === null) return null;
     if (secret) return el("div", { class: "order" }, el("p", { class: "latest" }, "Écran caché."));
@@ -427,8 +428,10 @@ function drawAction(action, tool = false) {
     await api(`/api/rooms/${code}/act`, { action: action.id, as: viewer, tool, data });
     if (action.fields.some(f => f.type === "text")) event.target.reset();
   });
+  const settings = action.fields.length > 0 && el("div", { class: action.fields.length > 1 ? "fields" : "stack" }, action.fields.map(f => f.type === "checks" ? drawChecks(f) : f.type === "select" && f.options.length <= 12 ? drawOptions(f) : el("label", { class: f.wide ? "wide" : null }, f.label, drawField(action, f))));
+  const folded = action.id === "start" && state.phase !== "Lobby"; // manche suivante : les réglages sont déjà bons, un clic suffit
   return el("form", { "data-id": (tool ? "test-" : "") + action.id, class: action.fields.length ? "panel" : null, onsubmit: send },
-    action.fields.length > 0 && el("div", { class: action.fields.length > 1 ? "fields" : "stack" }, action.fields.map(f => f.type === "checks" ? drawChecks(f) : f.type === "select" && f.options.length <= 12 ? drawOptions(f) : el("label", { class: f.wide ? "wide" : null }, f.label, drawField(action, f)))),
+    folded ? el("details", {}, el("summary", {}, "Changer les réglages"), settings) : settings,
     action.note && el("p", { class: "muted" }, action.note), el("div", { class: "row" }, el("button", { class: `${action.kind}${!tool && action.kind === "primary" ? " big" : ""}` }, action.label)));
 }
 
