@@ -115,7 +115,7 @@ class KnowMe(PartyGame):
             return [action("join", "Rejoindre", kind="primary")] if self.summary()["open"] else []
         if self.phase == "lobby" and host:
             packs = load_questions()
-            out.append(action("start", "C'est parti", kind="primary", note="Il faut au moins 2 joueurs. À partir de 4, c'est encore plus drôle." if len(self.players) < 2 else None, fields=[
+            out.append(action("start", "C'est parti", kind="primary", ready=len(self.players) > 1, note="Il faut au moins 2 joueurs. À partir de 4, c'est encore plus drôle." if len(self.players) < 2 else None, fields=[
                 field("laps", "Combien de questions ?", list(LAPS.items()), self.laps),
                 field("packs", "Quels sujets ?", [(name, name) for name in packs], [name for name in self.packs if name in packs], multiple=True),
                 field("adult", "Thèmes 18+, seulement si toute la table est d'accord", [(name, name) for name in load_adult()], [name for name in self.adult if name in load_adult()], multiple=True, optional=True)]))

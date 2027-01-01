@@ -47,7 +47,7 @@ const plural = (n, word) => `${n} ${word}${Math.abs(n) > 1 ? "s" : ""}`;
 const day = date => new Date(date).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
 const logo = () => el("img", { class: "logo", src: "/static/art/logo.png", alt: "DOGaming", width: 1369, height: 286 });
 // Le bloc de la voix vit dans la page du salon ; il est rangé ici avant d'effacer la page.
-function clear(...content) { $("offline").before($("sound")); $("main").replaceChildren(...content.filter(Boolean)); }
+function clear(...content) { $("offline").before($("sound")); $("main").replaceChildren(...content.filter(Boolean)); const tab = document.querySelector(".tabs [aria-current]"); if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - (tab.parentNode.clientWidth - tab.offsetWidth) / 2; }
 
 function fail(message) {
   $("error").textContent = message || ""; $("error").hidden = !message;
@@ -234,14 +234,14 @@ function drawRoom() {
   }), room && Array.from({ length: Math.min(size - players.length, 3) }, () => el("li", { class: "free-seat" }, el("i"), el("span", {}, "Libre")))); });
   const joined = !state.actions.some(a => a.id === "join"), viewer = state.players.find(p => String(p.id) === as)?.name || me.name;
   keepSeat(joined && state.players.some(p => p.name === viewer) ? { code: state.code, as, game: state.game } : null);
-  zone("crew", [waiting && !state.test && state.players.length < state.size ? me.invite : null, state.reactions?.length ? [state.reactions, dogOf(state.players.map(p => p.name), viewer)] : null, state.code], ([invite, moods, code]) => {
+  zone("crew", [waiting && !state.test && state.players.length < state.size ? me.invite : null, state.reactions?.length ? [state.reactions, dogOf(state.players.map(p => p.name), viewer)] : null, state.code, state.actions.some(a => a.ready === false)], ([invite, moods, code, short]) => {
     const note = el("p", { role: "status", class: "bubble" });
     return [moods && moodWheel(...moods, kind => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       socket.send(JSON.stringify({ react: kind }));
       showMood(viewer, kind);
       return true;
-    }), invite && el("button", { onclick: run(() => give(inviteLink(code), note, "Lien copié. Il mène tout droit dans ce salon.")) }, "Inviter un pote"), invite && note];
+    }), invite && el("button", { class: short ? "primary" : null, onclick: run(() => give(inviteLink(code), note, "Lien copié. Il mène tout droit dans ce salon.")) }, "Inviter un pote"), invite && note];
   });
   drawPicker(chosen);
   zone("sheet", secret ? null : state.sheet, sheet => {
@@ -433,7 +433,7 @@ function drawAction(action, tool = false) {
   const folded = action.id === "start" && state.phase !== "Lobby"; // manche suivante : les réglages sont déjà bons, un clic suffit
   return el("form", { "data-id": (tool ? "test-" : "") + action.id, class: action.fields.length ? "panel" : null, onsubmit: send },
     folded ? el("details", {}, el("summary", {}, "Changer les réglages"), settings) : settings,
-    action.note && el("p", { class: "muted" }, action.note), el("div", { class: "row" }, el("button", { class: `${action.kind}${!tool && action.kind === "primary" ? " big" : ""}` }, action.label)));
+    action.note && el("p", { class: "muted" }, action.note), el("div", { class: "row" }, el("button", { disabled: action.ready === false, class: `${action.kind}${!tool && action.kind === "primary" ? " big" : ""}` }, action.label)));
 }
 
 // Peu de réponses possibles : toutes visibles, avec le chien quand la réponse est un joueur.

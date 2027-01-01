@@ -136,7 +136,7 @@ class Sketch(PartyGame):
             return [action("join", "Rejoindre", kind="primary")] if self.summary()["open"] else []
         if self.phase == "lobby" and host:
             known = load_words()
-            out.append(action("start", "À vos crayons", kind="primary", note="Il faut au moins 2 joueurs. C'est mieux à partir de 3." if len(self.players) < 3 else None, fields=[
+            out.append(action("start", "À vos crayons", kind="primary", ready=len(self.players) > 1, note="Il faut au moins 2 joueurs. C'est mieux à partir de 3." if len(self.players) < 3 else None, fields=[
                 field("rounds", "Combien de dessins chacun ?", list(ROUNDS.items()), self.rounds), field("seconds", "Combien de temps par dessin ?", list(DURATIONS.items()), self.seconds),
                 field("themes", "Quels mots ?", [(name, name) for name in known], [name for name in self.themes if name in known], multiple=True),
                 field("custom", "Vos mots à vous, séparés par des virgules (facultatif)", value=self.custom, max=MAX_CUSTOM, optional=True, wide=True)]))

@@ -145,7 +145,7 @@ class BlindRanking(PartyGame):
         if self._between_rounds:
             if host:
                 families, themes = list(dict.fromkeys(top["family"] for top in load_tops())), load_opinions()
-                out.append(action("start", "Lancer le duel" if self.phase == "lobby" else "Manche suivante", kind="primary", note="Il manque un adversaire." if len(self.players) < 2 else None, fields=[
+                out.append(action("start", "Lancer le duel" if self.phase == "lobby" else "Manche suivante", kind="primary", ready=len(self.players) > 1, note="Il manque un adversaire." if len(self.players) < 2 else None, fields=[
                     field("kind", "Qu'est-ce qu'on classe ?", list(KINDS.items()), self.kind),
                     field("families", "Les vrais top 10, tirés au hasard dans", [(name, name) for name in families], [name for name in self.families if name in families], multiple=True),
                     field("themes", "Vos avis sur", [(name, name) for name in themes], [name for name in self.themes if name in themes], multiple=True)]))

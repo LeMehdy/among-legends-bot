@@ -136,7 +136,7 @@ class Quiz(PartyGame):
             return [action("join", "Rejoindre", kind="primary")] if self.summary()["open"] else []
         if self.phase == "lobby" and host:
             known = load_questions()
-            out.append(action("start", "C'est parti", kind="primary", note="Il faut au moins 2 joueurs." if len(self.players) < 2 else None, fields=[
+            out.append(action("start", "C'est parti", kind="primary", ready=len(self.players) > 1, note="Il faut au moins 2 joueurs." if len(self.players) < 2 else None, fields=[
                 field("count", "Combien de questions ?", list(LENGTHS.items()), self.length),
                 field("level", "Quel niveau ?", list(LEVELS.items()), self.level),
                 field("themes", "Quels thèmes ?", [(name, name) for name in known], [name for name in self.themes if name in known], multiple=True)]))

@@ -34,9 +34,9 @@ def field(name: str, label: str, options=None, value=None, *, multiple=False, **
     return data
 
 
-def action(action_id: str, label: str, *, kind="plain", note=None, confirm=None, fields=()) -> dict[str, Any]:
-    """Bouton ou petit formulaire. `kind` vaut primary, plain ou danger."""
-    return {"id": action_id, "label": label, "kind": kind, "note": note, "confirm": confirm, "fields": list(fields)}
+def action(action_id: str, label: str, *, kind="plain", note=None, confirm=None, fields=(), ready=True) -> dict[str, Any]:
+    """Bouton ou petit formulaire. `kind` vaut primary, plain ou danger. `ready` faux grise le bouton ; la note dit alors ce qui manque."""
+    return {"id": action_id, "label": label, "kind": kind, "note": note, "confirm": confirm, "fields": list(fields), "ready": ready}
 
 
 def together(names: list[str]) -> str:

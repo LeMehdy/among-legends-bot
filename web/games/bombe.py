@@ -105,7 +105,7 @@ class BombParty(PartyGame):
             return [action("join", "Rejoindre", kind="primary")] if self.summary()["open"] else []
         if self._between_rounds:
             if host:
-                out.append(action("start", "Allumer la mèche" if self.phase == "lobby" else "Manche suivante", kind="primary", note="Il faut au moins 2 joueurs." if len(self.players) < 2 else None, fields=[field("level", "Quel niveau ?", [(key, level[0]) for key, level in LEVELS.items()], self.level)]))
+                out.append(action("start", "Allumer la mèche" if self.phase == "lobby" else "Manche suivante", kind="primary", ready=len(self.players) > 1, note="Il faut au moins 2 joueurs." if len(self.players) < 2 else None, fields=[field("level", "Quel niveau ?", [(key, level[0]) for key, level in LEVELS.items()], self.level)]))
             elif self.phase == "result" and self.stalled:
                 out.append(action("next", "Lancer la manche suivante", kind="primary"))
             out.append(action("leave", "Quitter le salon"))

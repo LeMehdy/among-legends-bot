@@ -213,7 +213,7 @@ class WordImpostor(PartyGame):
             if host:
                 missing = MIN_PLAYERS - len(self.players)
                 note = f"Il manque encore {missing} joueur{'s' if missing > 1 else ''}." if missing > 0 else None
-                out.append(action("start", "Lancer la manche" if self.phase == "lobby" else "Manche suivante", kind="primary", note=note, fields=self._settings()))
+                out.append(action("start", "Lancer la manche" if self.phase == "lobby" else "Manche suivante", kind="primary", ready=missing <= 0, note=note, fields=self._settings()))
             elif self.phase == "result" and self.stalled:
                 out.append(action("next", "Lancer la manche suivante", kind="primary"))
             out.append(action("leave", "Quitter le salon"))

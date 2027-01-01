@@ -178,8 +178,8 @@ class Wavelength(PartyGame):
             if host and (self.phase == "lobby" or self._match_done):
                 packs = load_cards()
                 options = [(key, name) for key, name in MODES.items() if key != TEAMS or len(self.players) >= TEAMS_MIN]
-                out.append(action("start", start, kind="primary", fields=[field("mode", "Mode", options, self.mode if len(options) > 1 else TOGETHER), field("packs", "Cartes", [(name, name) for name in packs], [p for p in self.packs if p in packs], multiple=True)],
-                                  note=None if len(options) > 1 else f"Le mode Deux équipes demande {TEAMS_MIN} joueurs."))
+                out.append(action("start", start, kind="primary", ready=len(self.players) > 1, fields=[field("mode", "Mode", options, self.mode if len(options) > 1 else TOGETHER), field("packs", "Cartes", [(name, name) for name in packs], [p for p in self.packs if p in packs], multiple=True)],
+                                  note=None if len(options) > 1 else "Il faut au moins 2 joueurs." if len(self.players) < 2 else f"Le mode Deux équipes demande {TEAMS_MIN} joueurs."))
             elif host or self.stalled:
                 out.append(action("next", start, kind="primary"))
             if self.mode == TEAMS and len(self.players) >= TEAMS_MIN:
