@@ -2,6 +2,7 @@
 import * as alerts from "./alerts.js";
 import { createBomb } from "./bomb.js";
 import { createDen } from "./den.js";
+import { createTarot } from "./tarot.js";
 import { createDial } from "./dial.js";
 import { ask, calmMotion, el } from "./dom.js";
 import { GAMES } from "./games.js";
@@ -17,7 +18,7 @@ import { createTrivia } from "./trivia.js";
 
 const $ = id => document.getElementById(id);
 // Plateaux qui gardent leur élément pendant toute la partie. La clé est celle de l'état envoyé par le serveur, et `own` y liste les actions que le plateau dessine lui-même.
-const BOARDS = { sketch: createSketch, circle: createDen };
+const BOARDS = { sketch: createSketch, circle: createDen, tarot: createTarot };
 const boards = {};
 let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, bomb = null, quiz = null, trivia = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
 try { seat = JSON.parse(sessionStorage.seat || "null"); } catch { /* stockage bloqué */ }
@@ -89,7 +90,7 @@ function zone(id, data, draw) {
     if (!before) continue;
     for (const box of form.querySelectorAll("[type=checkbox]")) box.checked = before.getAll(box.name).includes(box.value);
     for (const [name, value] of before)
-      if (value && form.elements[name] && !form.querySelector(`[type=checkbox][name="${name}"]`)) form.elements[name].value = value;
+      if (value && form.elements[name] && form.elements[name].type !== "radio" && !form.querySelector(`[type=checkbox][name="${name}"]`)) form.elements[name].value = value;
   }
 }
 

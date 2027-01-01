@@ -254,4 +254,33 @@ export const RULES = [{
     ["On peut arriver en cours de partie ?", "Oui, tu peux deviner tout de suite et tu dessineras à la fin du tour."],
     ["Et sur téléphone ?", "Ça marche avec le doigt. L'écran ne défile pas pendant que tu dessines sur la feuille."],
   ],
+}, {
+  id: "tarot", name: "Tarot", title: "Les règles du tarot",
+  pitch: "Seul contre tous, ou avec un allié secret à cinq. Celui qui prend doit ramasser assez de points dans ses plis, et les autres l'en empêchent.",
+  steps: [
+    ["On distribue", "18 cartes chacun à 4, 24 à 3, 15 à 5. Quelques cartes restent de côté : c'est le chien."],
+    ["On annonce", "Chacun parle une fois : passer, ou prendre avec un contrat plus haut que le précédent."],
+    ["Le preneur fait son écart", "En Petite et en Garde, il ramasse le chien, puis met de côté autant de cartes."],
+    ["On joue les plis", "Fournis la couleur demandée. Si tu n'en as pas, coupe à l'atout, et monte si tu peux."],
+  ],
+  rolesTitle: "Les camps", rolesIntro: "Le preneur vise un nombre de points qui dépend de ses bouts. Le site grise les cartes que tu ne peux pas jouer.",
+  roles: [
+    { dog: 2, name: "Le preneur", text: "Il joue contre les autres. Avec 3 bouts il lui faut 36 points, avec 2 bouts 41, avec 1 bout 51, et sans bout 56.", points: "Il gagne ou perd contre chaque défenseur." },
+    { dog: 18, name: "L'allié, à cinq", text: "Le preneur appelle un roi. Celui qui l'a joue avec lui, mais personne ne le sait avant que le roi tombe. Si le roi est au chien, le preneur est seul.", points: "L'allié prend une part, le preneur deux." },
+    { dog: 21, name: "Les bouts", text: "Le 21, le Petit (l'atout 1) et l'Excuse. L'Excuse se joue quand tu veux et reste à ton camp, sauf au dernier pli.", points: "4,5 points chacun, et un contrat plus facile." },
+  ],
+  more: [
+    ["Les contrats", "Petite compte une fois et Garde deux fois. En Garde sans, personne ne voit le chien et il va au preneur : tout compte quatre fois. En Garde contre, le chien va à la défense : tout compte six fois."],
+    ["Ce que valent les cartes", "Bout et roi 4,5 points, dame 3,5, cavalier 2,5, valet 1,5, les autres un demi. Il y a 91 points en tout."],
+    ["Les primes", "Poignée : beaucoup d'atouts en main, montrés avant ta première carte. 20, 30 ou 40 points pour le camp qui gagne. Petit au bout : gagner le dernier pli avec le Petit dedans, 10 points multipliés par le contrat. Chelem : gagner tous les plis, 400 points annoncé, 200 sinon, et 200 de perdus s'il est annoncé et raté."],
+  ],
+  points: [["Contrat, réussi ou chuté", 25], ["Chaque point d'écart", 1], ["Petit au bout", 10], ["Poignée simple", 20], ["Double poignée", 30], ["Triple poignée", 40], ["Chelem", 200], ["Chelem annoncé", 400]],
+  questions: [
+    ["On n'est que deux ?", "Des robots prennent les places vides. Ils ne voient que leurs propres cartes. Une partie seul contre des robots ne compte pas dans les scores."],
+    ["Quelqu'un part ou ne joue plus ?", "Un robot joue pour les absents. Si un joueur présent met plus d'une minute, un bouton permet de faire jouer un robot une fois à sa place."],
+    ["On peut arriver en cours de partie ?", "Oui, entre deux donnes. Tu prends la place d'un robot, avec 0 point."],
+    ["Tout le monde passe ?", "On redistribue. Pareil si un joueur a le Petit comme seul atout, sans l'Excuse."],
+    ["Peut-on écarter n'importe quoi ?", "Ni roi, ni bout. Un atout seulement s'il ne reste rien d'autre, et la table est prévenue."],
+    ["Quelle couleur entamer à cinq ?", "Pas celle du roi appelé au premier pli, sauf avec ce roi."],
+  ],
 }];

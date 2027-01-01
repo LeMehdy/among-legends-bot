@@ -9,5 +9,6 @@ export const GAMES = {
   "bombe": "Trouve un mot avant que la bombe explose",
   "connais": "Qui connaît vraiment qui ?",
   "dessin": "Dessine un mot, la meute doit le deviner",
+  "tarot": "Enchères, atouts et roi appelé, avec ou sans robots",
   "quiz": "Cash, Carré ou Duo : réponds sans aide pour marquer plus",
 };

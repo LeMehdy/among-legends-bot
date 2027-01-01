@@ -7,6 +7,7 @@ from web.games.connais import KnowMe
 from web.games.dessin import Sketch
 from web.games.imposteur import WordImpostor
 from web.games.quiz import Quiz
+from web.games.tarot import Tarot
 from web.games.wavelength import Wavelength
 
-GAMES = {game.game_id: game for game in (AmongLegends, WordImpostor, UltimateBravery, Wavelength, BlindRanking, BombParty, KnowMe, Quiz, Sketch)}
+GAMES = {game.game_id: game for game in (AmongLegends, WordImpostor, UltimateBravery, Wavelength, BlindRanking, BombParty, KnowMe, Quiz, Sketch, Tarot)}
