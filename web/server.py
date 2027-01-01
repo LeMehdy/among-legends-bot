@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from aiohttp import WSCloseCode, WSMsgType, web
+from aiohttp.web_fileresponse import CONTENT_TYPES
 
 from game.storage import Storage
 from web.accounts import INVITE_ALPHABET, SESSION_SECONDS, Account, AccountError, Accounts
@@ -21,6 +22,7 @@ from web.rooms import ActionError, RoomGame
 
 LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
+CONTENT_TYPES.add_type("image/webp", ".webp")  # inconnu de Python 3.12
 COOKIE = "site_session"
 LIVE_PER_SECOND = 60  # gestes en direct acceptés par page
 IDLE_SECONDS = 24 * 3600  # un salon oublié disparaît

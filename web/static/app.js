@@ -4,6 +4,7 @@ import { createBomb } from "./bomb.js";
 import { createDial } from "./dial.js";
 import { ask, calmMotion, el } from "./dom.js";
 import { GAMES } from "./games.js";
+import { openStage, closeStage, tilt } from "./stage.js";
 import { createLadder, drawReveal } from "./ladder.js";
 import { createPicker } from "./picker.js";
 import { createQuiz } from "./quiz.js";
@@ -162,24 +163,26 @@ async function drawAdmin() {
 // ── Accueil ──────────────────────────────────────────────────────────────
 function drawHome() {
   if (!$("rooms")) {
-    const invite = el("p", { role: "status", class: "muted" }), glide = () => $("games-title").scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth" });
-    clear(el("section", { class: "hero" }, el("h1", {}, logo()), el("div", { id: "play", class: "row" }, el("button", { class: "primary big", onclick: glide }, "Choisir un jeu"))),
-      el("section", { id: "open", class: "stack" }, el("h2", { id: "rooms-title" }, "Salons ouverts"), el("div", { id: "rooms" })),
-      el("section", { class: "stack" }, el("h2", { id: "games-title" }, "À quoi on joue ?"), el("div", { id: "games" })), el("section", { id: "best", class: "stack" }),
-      el("section", { class: "panel invite" }, el("img", { src: "/static/art/dog8.png", alt: "" }), el("div", { class: "stack" }, el("h2", {}, "Invite un ami"), el("p", {}, "Envoie-lui ce lien : il crée son compte et il arrive dans la meute."),
-        el("div", { class: "row" }, el("button", { class: "primary", onclick: run(() => give(inviteLink(), invite, "Lien copié. Colle-le à ton pote.")) }, "Inviter un pote"), el("p", { class: "muted" }, "ou donne-lui le code ", el("code", { id: "code" }))), invite)));
+    openStage();
+    const glide = () => $("games-title").scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth" });
+    clear(el("section", { class: "hero" }, el("div", { class: "hero-top" }, el("h1", {}, logo()), el("button", { class: "primary big", onclick: glide }, "Choisir un jeu"))),
+      el("section", { class: "stack" }, el("h2", { id: "games-title" }, "À quoi on joue ?"), el("div", { id: "games" })),
+      el("section", { id: "open", class: "stack" }, el("h2", { id: "rooms-title" }, "Salons ouverts"), el("div", { id: "rooms" })), el("section", { id: "best", class: "stack" }));
     drawn = {};
     drawBest().catch(() => {}); // le podium est un plus : l'accueil marche sans lui
   }
   const open = game => run(async () => { location.hash = `#/salon/${(await api("/api/rooms", { game: game.id })).code}`; });
-  $("code").textContent = me.invite;
   if (seat && !state.rooms.some(room => room.code === seat.code)) keepSeat(null);
   $("open").hidden = !state.rooms.length;
   zone("rooms", [state.rooms, state.games], ([rooms, games]) => rooms.map(room => { const dog = dogs(room.players), id = games.find(game => game.name === room.game)?.id; return el("article", { class: "room", "data-world": id },
     el("div", { class: "heads" }, room.players.map(name => dog(name))), el("h3", {}, `${room.test ? "Test, " : ""}${room.game}`), el("p", {}, `${room.phase === "Lobby" ? "En attente" : room.phase}, ${room.players.length} sur ${room.size}. ${room.players.join(", ")}`),
     el("button", { class: room.open ? "primary cover" : "cover", onclick: () => { location.hash = `#/salon/${room.code}`; } }, room.open ? "Rejoindre" : "Ouvrir")); }));
-  zone("games", state.games, games => games.map(game => el("article", { class: "poster" }, el("img", { src: `/static/art/${game.id}.jpg`, alt: "" }), el("div", {}, el("h3", {}, game.name), GAMES[game.id] && el("p", {}, GAMES[game.id])),
-    el("button", { class: "primary cover", "aria-label": `Ouvrir un salon ${game.name}`, onclick: open(game) }, "Ouvrir un salon"))));
+  const picture = (kind, game) => el("img", { src: `/static/art/${kind}-${game.id}.webp`, alt: "", onerror: event => event.target.remove() }); // un jeu sans image garde son nom
+  zone("games", state.games, games => games.map(game => { const star = picture("star", game); star.className = "star"; return el("article", { class: "game" }, el("div", { class: "place" }, picture("card", game)), star,
+    el("div", { class: "about" }, el("h3", {}, game.name), GAMES[game.id] && el("p", {}, GAMES[game.id])), el("button", { class: "cover", "aria-label": `Ouvrir un salon ${game.name}`, onclick: open(game) })); }));
+  if (!$("code")) $("games").append(el("article", { class: "game guest" }, el("img", { src: "/static/art/dog8.png", alt: "" }), el("h3", {}, "Il manque quelqu'un ?"),
+    el("button", { class: "primary", onclick: run(() => give(inviteLink(), $("invited"), "Lien copié. Colle-le à ton pote.")) }, "Inviter un pote"), el("p", { id: "invited", role: "status" }, "ou donne-lui le code ", el("code", { id: "code" }, me.invite))));
+  tilt($("games"));
 }
 
 // Les trois premiers, debout sur leurs marches.
@@ -465,7 +468,7 @@ function drawMe() {
   mark();
 }
 
-// La pastille verte glisse d'une page à l'autre.
+// Le trait doré glisse d'une page à l'autre.
 function mark() {
   const here = location.hash.match(/^#\/(scores|regles|admin|profil)/)?.[0] || "#/", links = [...document.querySelectorAll("#top nav a")];
   for (const link of links) { if (link.hash === here) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); }
@@ -578,6 +581,7 @@ function route() {
   $("sound").hidden = !room;
   bomb?.stop(); bomb = null;
   setWorld();
+  if (!me || !/^#?\/?$/.test(location.hash)) closeStage();
   $("main").classList.remove("drawing");
   clear();
   if (!me) return drawLogin();
@@ -608,4 +612,6 @@ async function start() {
 alerts.setup(draw, draw);
 $("error").onclick = () => fail();
 addEventListener("hashchange", route);
+const scrolled = () => document.body.classList.toggle("scrolled", scrollY > 24);
+addEventListener("scroll", scrolled, { passive: true }); scrolled();
 start();
