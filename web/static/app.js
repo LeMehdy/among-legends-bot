@@ -545,7 +545,7 @@ async function drawProfile(link) {
   try { wanted = decodeURIComponent(link || ""); } catch { throw new Error("Ce lien de profil est incomplet."); }
   const here = location.hash, data = await api(`/api/profile?name=${encodeURIComponent(wanted || me.name)}`);
   if (location.hash !== here) return;
-  const { name } = data, pages = data.pages || [data], badges = pages.flatMap(page => page.badges), played = pages.filter(page => page.stats.length), others = data.everyone.filter(other => other !== name), dog = dogs(data.everyone);
+  const { name } = data, pages = data.pages || [data], badges = [...pages.flatMap(page => page.badges), ...(data.trophies || [])], played = pages.filter(page => page.stats.length), others = data.everyone.filter(other => other !== name), dog = dogs(data.everyone);
   const total = played.reduce((sum, page) => sum + (page.count || 0), 0), favorite = [...played].sort((a, b) => b.count - a.count)[0], won = badges.filter(b => b.done).length;
   const picture = el("div", { class: "portrait" }), choices = el("div", { class: "choices" }), offered = (me.dogs || DOGS.map((_, i) => i)).map(i => [i, DOGS[i] || MORE_DOGS[i]]).filter(([, label]) => label);
   const kennel = el("section", { class: "stack", hidden: name in (me.avatars || {}) }, el("h2", {}, "Choisis ton chien"), choices);
@@ -562,7 +562,7 @@ async function drawProfile(link) {
     }) }, face(i), label)));
   };
   paint();
-  const badge = b => { const [emoji, ...words] = b.name.split(" "); return el("li", { class: b.done ? "done" : null }, el("i", { "aria-hidden": "true" }, emoji), el("strong", {}, words.join(" ")), el("span", {}, b.text), !b.done && el("small", {}, "À débloquer")); };
+  const badge = b => { const [emoji, ...words] = b.name.split(" "); return el("li", { class: b.done ? "done" : null }, el("i", { "aria-hidden": "true" }, emoji), el("strong", {}, words.join(" ")), el("span", {}, b.text), !b.done && el("small", {}, b.progress || "À débloquer")); };
   // Un seul jeu affiché à la fois : on en change en touchant son chien.
   const sheet = el("div", { class: "panel record" }), picks = played.map(page => el("button", { type: "button", onclick: () => turn(page) }, el("img", { src: `/static/art/star-${page.id}.webp`, alt: "" }), el("span", {}, page.game)));
   const turn = page => {
@@ -579,7 +579,7 @@ async function drawProfile(link) {
     data.mine && kennel,
     played.length > 0 && el("section", { class: "stack" }, el("h2", {}, data.mine ? "Tes jeux" : "Ses jeux"), played.length > 1 && el("div", { class: "pf-games" }, picks), sheet),
     data.riot && (data.mine || data.riot.name) && drawRiot(data),
-    badges.length > 0 && el("section", { class: "stack" }, el("header", { class: "heading" }, el("h2", {}, "Succès"), el("strong", { class: "phase" }, `${won} sur ${badges.length}`)), el("ul", { class: "medals" }, [...badges].sort((a, b) => b.done - a.done).map(badge))),
+    badges.length > 0 && el("section", { class: "stack" }, el("header", { class: "heading" }, el("h2", {}, "Succès"), el("strong", { class: "phase" }, `${won} sur ${badges.length}`)), won > 0 && el("ul", { class: "medals" }, badges.filter(b => b.done).map(badge)), won < badges.length && el("details", { class: "medals-left", open: won === 0 }, el("summary", {}, `Encore ${badges.length - won} à débloquer`), el("ul", { class: "medals" }, badges.filter(b => !b.done).sort((a, b) => (b.near || 0) - (a.near || 0)).map(badge)))),
     others.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))));
 }
 

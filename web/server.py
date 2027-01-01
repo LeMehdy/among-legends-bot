@@ -20,6 +20,7 @@ from web.accounts import AVATARS, INVITE_ALPHABET, SESSION_SECONDS, Account, Acc
 from web.games.catalog import GAMES
 from web.riot_link import RiotLink
 from web.rooms import ActionError, RoomGame
+from web.trophies import trophies
 
 LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -416,7 +417,7 @@ class Site:
         account = await self.account(request)
         shown = await self.accounts.find(request.query.get("name") or account.name)
         pages = [{"id": game.game_id, **await game.player_page(self.storage, shown.id)} for game in GAMES.values()]
-        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "riot": {"name": self.riot.name(shown.id), "checks": self.riot.ready}, "pages": pages})
+        return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "riot": {"name": self.riot.name(shown.id), "checks": self.riot.ready}, "pages": pages, "trophies": trophies(pages)})
 
     async def link_riot(self, request):
         """Relie un pseudo LoL au compte, ou l'oublie s'il est vide."""

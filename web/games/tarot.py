@@ -20,7 +20,7 @@ class Tarot(PartyGame):
     MAX_PLAYERS = 5
     LABELS = {"lobby": "Lobby", "bid": "Les enchères", "call": "L'appel au roi", "dog": "Le chien", "play": "On joue", "result": "Les comptes", "over": "Classement final"}
     WAIT = {"result": 45}
-    SAVED = ("size", "rounds", "limit", "names", "seats", "dealer", "turn", "hands", "dog", "bids", "bid", "taker", "called", "partner", "shown_partner", "aside", "fresh", "slam", "shown", "trick", "tricks", "act_at", "news", "result", "takes", "made", "last")
+    SAVED = ("size", "rounds", "limit", "names", "seats", "dealer", "turn", "hands", "dog", "bids", "bid", "taker", "called", "partner", "shown_partner", "aside", "fresh", "slam", "shown", "trick", "tricks", "act_at", "news", "result", "takes", "made", "ends", "slams", "last")
     KEPT = ("size", "rounds")
 
     def __init__(self, storage):
@@ -48,6 +48,8 @@ class Tarot(PartyGame):
         self.result: list[dict] = []  # les comptes de la donne, dans une liste pour survivre au passage en JSON
         self.takes: dict[int, int] = {}
         self.made: dict[int, int] = {}
+        self.ends: dict[int, int] = {}  # petits au bout gagnés par son camp
+        self.slams: dict[int, int] = {}
         self.last: dict[int, int] = {}  # points de la dernière donne
         self._unsaved = False
 
@@ -300,6 +302,9 @@ class Tarot(PartyGame):
         self._count_points(self.last)
         if score["won"]:
             self.made[self.taker] = self.made.get(self.taker, 0) + 1
+        for uid in self.seats:
+            self.ends[uid] = self.ends.get(uid, 0) + (deal["petit"] == self._side(uid))
+            self.slams[uid] = self.slams.get(uid, 0) + (deal["slam"] == self._side(uid))
         half = lambda n: f"{n // 2}{',5' if n % 2 else ''}"
         pair = self.names[self.taker] + (f" et {self.names[self.partner]}" if self.partner is not None else "")
         bouts = {0: "sans bout", 1: "avec 1 bout"}.get(deal["bouts"], f"avec {deal['bouts']} bouts")
@@ -393,7 +398,7 @@ class Tarot(PartyGame):
         self._unsaved = False
         best = max(self.total.get(uid, 0) for uid in self.people())
         rows = [{"user_id": uid, "name": name, "points": self.total.get(uid, 0), "won": self.total.get(uid, 0) == best, "detail": self._detail(uid),
-                 "stats": {"Contrats pris": self.takes.get(uid, 0), "Contrats réussis": self.made.get(uid, 0)}} for uid, name in self.players if uid > 0]
+                 "stats": {"Contrats pris": self.takes.get(uid, 0), "Contrats réussis": self.made.get(uid, 0), "Petits au bout": self.ends.get(uid, 0), "Chelems": self.slams.get(uid, 0)}} for uid, name in self.players if uid > 0]
         await records.save(self.storage, self.game_id, now, f"{self.number} donne{'s' if self.number > 1 else ''} à {len(self.seats)}", rows)
 
     def add_simulated_players(self):

@@ -410,3 +410,5 @@ code { font-size: 1.2em; letter-spacing: .08em; user-select: all; }
 #rooms { grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); }
 
 @media (max-width: 700px) { .arena li { width: 104px; margin-inline: -52px; left: calc(50% + var(--x) * 37%); } .scene:not(.waiting) .pack span { font-size: 11px; padding-inline: 5px; overflow-wrap: normal; } }
+
+.medals-left { display: grid; gap: 14px; } .medals-left[open] > summary { margin-bottom: 14px; }

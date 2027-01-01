@@ -37,6 +37,7 @@ Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscri
 - Les scores du site sont dans `SITE_DB_PATH`, séparés de ceux du bot.
 - Windows peut masquer les notifications pendant un jeu en plein écran ; la voix, elle, passe toujours.
 - Entre deux parties, l'hôte peut **changer de jeu** sans refaire de salon. Les joueurs le suivent et les victoires de la soirée s'additionnent.
+- **Trophées** : la liste est dans `web/trophies.py`, une ligne par trophée, calculée depuis les chiffres du profil.
 - **Ajouter un jeu** : écris une classe `RoomGame` (contrat dans `web/rooms.py`) et inscris-la dans `web/games/catalog.py`. La page affiche ce que la classe décrit, sans code à ajouter côté navigateur.
 - **Thèmes de L'Imposteur** : une ligne par thème dans `config/imposteur.yaml`, avec des paires « mot / mot proche ». Les thèmes privés, comme les prénoms d'un groupe, vont dans `data/imposteur-prive.yaml`, qui n'est jamais envoyé sur GitHub.
 - **Cartes de Wavelength** : une ligne « gauche / droite » par carte dans `config/wavelength.yaml`.
