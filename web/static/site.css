@@ -114,7 +114,7 @@ main:has(.login) { padding-bottom: 0; }
 .dog { flex: none; width: 58px; height: 58px; border-radius: 50%; padding: 3px; box-shadow: inset 0 0 0 3px #fff; }
 .d0, .r0 > div { background: #ffb35c; } .d1, .r1 > div { background: #7fc4ff; } .d2, .r2 > div { background: #c9a2ff; } .d3, .r3 > div { background: #7df0dd; } .d4, .r4 > div { background: #ff9a9a; } .d5, .r5 > div { background: #d4f56a; } .d6, .r6 > div { background: var(--gold); }
 .d7, .r7 > div { background: #ffa6e0; } .d8, .r8 > div { background: #9adcff; } .d9, .r9 > div { background: #ffc46b; } .d10, .r10 > div { background: #a8f0a0; } .d11, .r11 > div { background: #ff8fb8; } .d12, .r12 > div { background: #a9c3f5; } .r13 > div { background: #7a1020; }
-.d14 { background: #e8b27a; } .d15 { background: #8fd9c0; } .d16 { background: #ffd24d; } .d17 { background: #8ce6dc; } .d18 { background: #ff8b94; } .d19 { background: #b79bff; } .d20 { background: #7de0e6; } .d21 { background: #a8f0a0; } .d22 { background: #ff9ad0; } .d23 { background: #9ab8ff; } .d24 { background: #ffc46b; } .d25 { background: #8a3b5e; }
+.d14, .r14 > div { background: #e8b27a; } .d15, .r15 > div { background: #8fd9c0; } .d16, .r16 > div { background: #ffd24d; } .d17, .r17 > div { background: #8ce6dc; } .d18, .r18 > div { background: #ff8b94; } .d19, .r19 > div { background: #b79bff; } .d20, .r20 > div { background: #7de0e6; } .d21, .r21 > div { background: #a8f0a0; } .d22, .r22 > div { background: #ff9ad0; } .d23, .r23 > div { background: #9ab8ff; } .d24, .r24 > div { background: #ffc46b; } .d25, .r25 > div { background: #8a3b5e; }
 .pack .dog, .heads .dog { background: none; box-shadow: none; padding: 0; border-radius: 0; filter: drop-shadow(0 12px 14px #0d042280); }
 
 /* Salon : la meute dans la prairie */
@@ -276,6 +276,12 @@ form:has([name=kind][value=tops]:checked) fieldset:has([name=themes]), form:has(
 .lol-name { font-size: 24px; font-weight: 700; }
 
 .wheel .mute { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; }
+
+/* Entre deux parties : les victoires de la soirée et le changement de jeu */
+#evening:empty { display: none; } #evening { justify-items: center; gap: 16px; } .switch { background: #1c0e38e0; min-height: 52px; }
+.crowns { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 18px; padding: 10px 20px; border-radius: 20px; background: var(--chip); box-shadow: 0 0 0 1px #ffffff21; } .crowns ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; } .crowns li { display: flex; align-items: center; gap: 8px; font-weight: 600; } .crowns .dog { width: 36px; height: 36px; } .crowns b { padding: 0 10px; border-radius: 999px; background: var(--gold); color: var(--ink); }
+.swap { width: min(94vw, 760px); max-height: 92vh; overflow: auto; padding: 26px; font-size: 17px; } .swap h2 { text-shadow: none; } .swap-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 18px 0; } .swap-games button { position: relative; display: grid; align-content: start; gap: 2px; margin: 0; padding: 0 0 10px; overflow: hidden; border-radius: 16px; } .swap-games img { width: 100%; height: 92px; margin: 0 0 6px; object-fit: cover; object-position: 60% 30%; } .swap-games strong { padding: 0 8px; } .swap-games small { color: var(--muted); }
+@media (max-width: 620px) { .swap { padding: 18px 14px; } .swap-games { grid-template-columns: 1fr 1fr; gap: 10px; } .swap-games img { height: 74px; } }
 
 /* Tarot : une table en velours, les chiens autour, la main en éventail */
 .tarot { display: grid; gap: 14px; width: 100%; } .tarot.busy .tr-hand { pointer-events: none; }

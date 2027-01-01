@@ -205,11 +205,15 @@ async function drawBest() {
   if (board.length && $("best")) $("best").replaceChildren(el("h2", {}, "Les meilleurs sur Among Legends"), podium(board));
 }
 
+let roomGame = null; // jeu affiché : le salon peut en changer
+
 // ── Salon ────────────────────────────────────────────────────────────────
 function drawRoom() {
-  if (!$("room-head")) {
+  if (!$("room-head") || roomGame !== state.game_id) {
+    if ($("room-head")) scrollTo(0, 0);
+    roomGame = state.game_id;
     clear(el("section", { id: "scene" }, el("div", { id: "room-head" }), el("div", { id: "latest", "aria-live": "polite" }), el("div", { id: "players" }), el("div", { id: "crew", class: "row" })), el("div", { id: "sound-slot", class: "slot" }),
-      ...["results", "picker", "sheet", "dial", "ladder", "bomb", "quiz", "trivia", ...Object.keys(BOARDS), "actions", "gallery", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
+      ...["results", "picker", "sheet", "dial", "ladder", "bomb", "quiz", "trivia", ...Object.keys(BOARDS), "actions", "evening", "gallery", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : $("sound-slot")).append($("sound"));
     drawn = {}; dial = null; picker = null; ladder = null; bomb = null; quiz = null; trivia = null; stopBoards(); shownSheet = undefined; met = new Set(state.players.map(p => p.id));
@@ -271,9 +275,25 @@ function drawRoom() {
   const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !own.has(a.id) && !leaves(a) && !a.fields.some(f => ["ladder", "bomb", "quiz", "trivia"].includes(f.look)) && !(state.trivia && a.kind === "primary" && a.id !== "join"));
   zone("actions", rest, actions => { if (secret || !actions.length) return null; const forms = actions.filter(a => a.fields.length), plain = actions.filter(a => !a.fields.length);
     return [forms.length > 0 && el("div", { class: "forms" }, forms.map(a => drawAction(a))), plain.length > 0 && el("div", { class: "go" }, plain.map(a => drawAction(a)))]; });
+  zone("evening", secret ? null : state.evening, drawEvening);
   zone("exits", state.actions.filter(leaves), actions => actions.map(a => drawAction(a)));
   zone("inbox", state.messages.map(({ id, title, text }) => ({ id, title, text })), items => !secret && items.length > 0 && el("div", { class: "panel" }, el("h2", {}, "Tes messages"), el("ul", { class: "plain" }, items.map(m => el("li", {}, el("strong", {}, m.title), el("span", {}, m.text))))));
   zone("results", [state.scores, state.table, state.notes], drawResults);
+}
+
+// Entre deux parties : qui mène la soirée, et le prochain jeu sans refaire de salon.
+function drawEvening(evening) {
+  if (!evening) return null;
+  const { crowns, games, count } = evening, dog = dogs(state.players.map(p => p.name));
+  return [crowns.length > 0 && el("div", { class: "crowns" }, el("strong", {}, "Victoires de la soirée"), el("ul", {}, crowns.map(([name, n]) => el("li", {}, dog(name), name, el("b", {}, `${n}`))))),
+    games.length > 0 && el("button", { class: "switch", onclick: () => pickGame(games, count) }, "Changer de jeu")];
+}
+function pickGame(games, count) {
+  const code = state.code, box = el("dialog", { class: "swap", "aria-label": "Changer de jeu", onclose: () => box.remove(), onclick: event => { if (event.target === box) box.close(); } },
+    el("h2", {}, "On joue à quoi ?"), el("p", {}, "Tout le monde te suit, sans refaire de salon."),
+    el("div", { class: "swap-games" }, games.map(game => el("button", { type: "button", disabled: count > game.size, onclick: run(async () => { await api(`/api/rooms/${code}/game`, { game: game.id }); box.close(); }) }, el("img", { src: `/static/art/${game.id}.jpg`, alt: "" }), el("strong", {}, game.name), count > game.size && el("small", {}, `${game.size} joueurs max`)))),
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => box.close() }, "Rester ici")));
+  document.body.append(box); box.showModal();
 }
 
 // Le chien sort du bas de l'écran, à la place du joueur dans la meute.

@@ -51,6 +51,8 @@ class Room:
     seen: dict[int, float] = field(default_factory=dict)  # dernière fois que chaque joueur avait la page ouverte
     empty_since: float | None = None  # pas gardé en base : le compte repart à zéro après un redémarrage
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    crowns: dict[int, int] = field(default_factory=dict)  # parties gagnées dans ce salon, tous jeux confondus
+    crowned: bool = False  # la partie affichée est déjà comptée
 
 
 @dataclass(eq=False)
@@ -73,6 +75,7 @@ class Site:
         self.rooms: dict[str, Room] = {}
         self.clients: set[Client] = set()
         self.keep_awake, self._awake, self._busy_at = keep_awake, False, 0.0
+        self._sizes: dict[str, int] = {}
         self._reactions: set[asyncio.Task] = set()
         self._ticker: asyncio.Task | None = None
         self._refresher: asyncio.Task | None = None
@@ -89,11 +92,13 @@ class Site:
             await game.setup(self.storage)
         for row in await (await self.storage._db.execute("SELECT * FROM rooms")).fetchall():
             try:
-                game = GAMES[row["game_id"]].load(json.loads(row["data"]), self.storage)
+                data = json.loads(row["data"])
+                crowns, crowned = data.pop("_crowns", {}), data.pop("_crowned", False)
+                game = GAMES[row["game_id"]].load(data, self.storage)
             except Exception:
                 LOGGER.exception("Salon %s illisible, ignoré", row["code"])
                 continue
-            self.rooms[row["code"]] = Room(row["code"], row["creator_id"], game, row["touched_at"])
+            self.rooms[row["code"]] = Room(row["code"], row["creator_id"], game, row["touched_at"], crowns={int(uid): n for uid, n in crowns.items()}, crowned=crowned)
 
     def start_ticker(self) -> None:
         self._ticker = asyncio.create_task(self._tick_forever())
@@ -206,14 +211,64 @@ class Site:
 
     async def _changed(self, room: Room, now: float) -> None:
         room.touched_at = now
+        self._crown(room, now)
         # Les joueurs d'abord : un disque en panne ne doit pas retenir un ordre.
         await self.publish(room)
         try:
             async with self.storage._lock:
-                await self.storage._db.execute("INSERT OR REPLACE INTO rooms VALUES(?,?,?,?,?)", (room.code, room.creator_id, room.game.game_id, now, json.dumps(room.game.dump())))
+                await self.storage._db.execute("INSERT OR REPLACE INTO rooms VALUES(?,?,?,?,?)", (room.code, room.creator_id, room.game.game_id, now, json.dumps({**room.game.dump(), "_crowns": room.crowns, "_crowned": room.crowned})))
                 await self.storage._db.commit()
         except Exception:
             LOGGER.exception("Salon %s : sauvegarde en échec", room.code)
+
+    def _crown(self, room: Room, now: float) -> None:
+        """Compte une victoire de la soirée quand une partie se termine. À égalité générale, personne ne gagne."""
+        ended, room.crowned = room.game.finished and not room.crowned, room.game.finished
+        if not ended or room.game.test:
+            return
+        view = room.game.view(room.game.host, now)
+        totals = {row["name"]: row["total"] for row in view.get("scores") or []}
+        if len(set(totals.values())) < 2:
+            return
+        for player in view["players"]:
+            if player["id"] > 0 and totals.get(player["name"]) == max(totals.values()):
+                room.crowns[player["id"]] = room.crowns.get(player["id"], 0) + 1
+
+    def _size(self, game_id: str) -> int:
+        if game_id not in self._sizes:
+            self._sizes[game_id] = GAMES[game_id].create(0, "", self.storage).summary()["size"]
+        return self._sizes[game_id]
+
+    def _evening(self, room: Room, user_id: int) -> dict[str, Any] | None:
+        """Entre deux parties : les victoires du salon et, pour l'hôte, les autres jeux où emmener tout le monde."""
+        game = room.game
+        if game.test or not (game.finished or game.summary()["phase"] == "Lobby"):
+            return None
+        names = {p["id"]: p["name"] for p in game.view(user_id, self.clock())["players"]}
+        crowns = sorted(([names[uid], n] for uid, n in room.crowns.items() if uid in names), key=lambda row: (-row[1], row[0]))
+        games = [{**one, "size": self._size(one["id"])} for one in game_list() if one["id"] != game.game_id] if user_id == game.host else []
+        return {"crowns": crowns, "games": games, "count": sum(uid > 0 for uid in names)}
+
+    async def switch(self, room: Room, account: Account, game_id: str) -> None:
+        """Change le jeu du salon en gardant le code, l'hôte et les joueurs présents."""
+        async with room.lock:
+            now, old = self.clock(), room.game
+            if account.id != old.host or old.test:
+                raise ActionError("Seul l'hôte peut changer de jeu.")
+            if self._evening(room, account.id) is None:
+                raise ActionError("Terminez d'abord la partie en cours.")
+            if game_id not in GAMES:
+                raise ActionError("Ce jeu n'existe pas.")
+            names = {p["id"]: p["name"] for p in old.view(account.id, now)["players"]}
+            others = [uid for uid in old.people() if uid > 0 and uid != account.id and uid not in old.absent]
+            if len(others) >= self._size(game_id):
+                raise ActionError(f"Vous êtes trop nombreux : {self._size(game_id)} joueurs au maximum pour ce jeu.")
+            game = GAMES[game_id].create(account.id, account.name, self.storage)
+            for uid in others:
+                await game.act(uid, names[uid], "join", {}, now)
+                game.tell(uid, "🎲 On change de jeu", f"{account.name} emmène le salon sur {game.game_name}.", now)
+            room.game = game
+            await self._changed(room, now)
 
     async def _remove(self, room: Room) -> None:
         self.rooms.pop(room.code, None)
@@ -238,6 +293,7 @@ class Site:
         view = room.game.view(client.viewer, now)
         for player in view["players"]:
             player["online"] = player["id"] in online or player["id"] < 0
+        view["evening"] = self._evening(room, client.viewer)
         if room.game.test:
             view["test"] = {"viewing": client.viewer, "actions": room.game.test_actions(client.viewer, now)}
         return {"type": "room", "avatars": self.accounts.avatars, "invite": self.accounts.invite, "reactions": REACTIONS if client.viewer in room.game.people() else (), "code": room.code, "game": room.game.game_name, "game_id": room.game.game_id, "messages": room.game.inbox(client.viewer, now), **view}
@@ -338,6 +394,14 @@ class Site:
             raise ActionError("Ce salon n'existe plus.")
         data = await body(request, "action")
         await self.act(room, account, data["action"], data.get("data") if isinstance(data.get("data"), dict) else {}, data.get("as"), data.get("tool") is True)
+        return web.json_response({})
+
+    async def post_switch(self, request):
+        account = await self.account(request)
+        room = self.open_room(request.match_info["code"], account)
+        if room is None:
+            raise ActionError("Ce salon n'existe plus.")
+        await self.switch(room, account, (await body(request, "game"))["game"])
         return web.json_response({})
 
     async def scores(self, request):
@@ -459,7 +523,7 @@ class Site:
             web.post("/api/signup", self.signup), web.post("/api/login", self.login), web.post("/api/logout", self.logout),
             web.post("/api/invite", self.renew_invite), web.post("/api/accounts/delete", self.delete_account),
             web.post("/api/resets", self.create_reset), web.post("/api/reset", self.use_reset),
-            web.post("/api/rooms", self.post_room), web.post("/api/rooms/{code}/act", self.post_action), web.static("/static", STATIC)])
+            web.post("/api/rooms", self.post_room), web.post("/api/rooms/{code}/act", self.post_action), web.post("/api/rooms/{code}/game", self.post_switch), web.static("/static", STATIC)])
 
         async def shutdown(_):
             await self.stop()
