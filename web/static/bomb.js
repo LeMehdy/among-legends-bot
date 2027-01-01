@@ -90,7 +90,7 @@ export function createBomb({ send, type }) {
     if (data.step === "result") {
       clearTimeout(timer);
       if (old?.step === "result" && old.round === data.round) return;
-      node.replaceChildren(el("h2", {}, data.title), data.text ? el("p", { class: "bubble" }, data.text) : "", el("ol", { class: "final" }, data.ranks.map(row => el("li", {}, dog(row.name), el("div", {}, el("strong", {}, row.name), el("span", {}, `${row.words} mot${row.words > 1 ? "s" : ""}`)), el("b", {}, `+${row.points}`)))));
+      node.replaceChildren(el("h2", {}, data.title), data.text ? el("p", { class: "bubble" }, data.text) : "", el("ol", { class: "final" }, data.ranks.map(row => el("li", {}, dog(row.name), el("div", {}, el("strong", {}, row.name), el("span", {}, `${row.words} mot${row.words > 1 ? "s" : ""}`)), el("b", {}, row.points ? `+${row.points}` : "0")))));
       return;
     }
     const round = `${data.round}/${data.seats.map(seat => seat.name)}`;

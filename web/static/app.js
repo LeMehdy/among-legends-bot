@@ -205,6 +205,7 @@ async function drawBest() {
   if (board.length && $("best")) $("best").replaceChildren(el("h2", {}, "Les meilleurs sur Among Legends"), podium(board));
 }
 
+let scored = ""; // phase dont les scores sont à l'écran : en arrivant dessus, on remonte voir qui gagne
 let roomGame = null; // jeu affiché : le salon peut en changer
 
 // ── Salon ────────────────────────────────────────────────────────────────
@@ -270,6 +271,9 @@ function drawRoom() {
   drawBomb(secret ? null : state.bomb);
   drawQuiz(secret ? null : state.quiz);
   drawTrivia(secret ? null : state.trivia);
+  const ending = state.scores ? state.phase : "";
+  if (ending && ending !== scored) requestAnimationFrame(() => scrollTo(0, 0));
+  scored = ending;
   const own = new Set();
   for (const key of Object.keys(BOARDS)) { drawBoardOf(key, secret ? null : state[key]); for (const id of state[key]?.own || []) own.add(id); }
   zone("gallery", state.game_id === "dessin" && state.scores && !secret ? state.scores.length : null, shown => shown && exhibition());
