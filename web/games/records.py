@@ -45,4 +45,4 @@ async def player_page(storage, game, user_id: int) -> dict[str, Any]:
             sums[name] = sums.get(name, 0) + count
     stats = [["Parties", str(len(rows))], ["Gagnées", str(sum(row["won"] for row in rows))], *([name, str(count)] for name, count in sums.items())] if rows else []
     history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": row["detail"], "points": row["points"]} for row in rows[:8]]
-    return {"game": game.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+    return {"game": game.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(rows)}

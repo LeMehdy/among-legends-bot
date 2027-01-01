@@ -219,6 +219,11 @@ async def test_an_absent_player_does_not_block_the_game(storage):
     await act(room, other, "vote", now=late, who=str(absent))
     assert room.tick(late + WAIT["vote"])
     await act(room, other, "skip", now=late)
+    if room.phase == "guess":  # l'absent était l'imposteur : sa dernière chance passe aussi
+        room.tick(late + 1)
+        late += 200
+        room.tick(late)
+        await act(room, other, "skip", now=late)
     assert room.phase == "result"
     room.tick(late + 200)
     await act(room, next(uid for uid in room.seats if uid != room.host_id), "next", now=late + 200)

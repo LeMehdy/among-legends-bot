@@ -389,4 +389,4 @@ class UltimateBravery(PartyGame):
         stats = [] if not rows else [["Parties", str(len(rows))], ["Victoires", str(sum(row["won"] for row in rows))], ["Points", str(sum(row["points"] for row in rows))], ["Tirages respectés", f"{sum(row['respected'] for row in rows)}/{len(rows)}"],
                                      ["Victoires en Enfer", f"{sum(row['won'] and row['respected'] for row in hell)}/{len(hell)}"], ["Champions différents", str(len({row['champion'] for row in rows}))]]
         history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": f"{row['champion']} {ROLES[row['role']]}, {LEVELS[row['level']]}", "points": row["points"]} for row in rows[:8]]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(rows)}

@@ -27,7 +27,8 @@ const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
 const tone = n => n > 0 ? "good" : n < 0 ? "bad" : "muted";
 
 // La photo choisie par le joueur. Sinon, un chien toujours le même pour un pseudo, sauf s'il est déjà pris dans la liste.
-const DOGS = ["Hélice", "Aviateur", "Couronne", "Caniche", "Beagle", "Gamer", "Pompier", "Alien", "Fleurs", "Magicien", "Fêtard", "Star"];
+const DOGS = ["Hélice", "Aviateur", "Couronne", "Caniche", "Beagle", "Gamer", "Pompier", "Alien", "Fleurs", "Magicien", "Fêtard", "Star"]; // donnés d'office à qui n'a rien choisi
+const MORE_DOGS = { 14: "Détective", 15: "Démineur", 16: "Cuistot", 17: "Voyant", 18: "Ninja", 19: "Showman", 20: "Peintre", 21: "Bouffon", 22: "DJ", 23: "Prof", 24: "Ombre", 25: "Démon" };
 const dogOf = (names, name) => +dogs(names)(name).className.match(/d(\d+)/)[1];
 const face = (dog, size = "") => el("img", { class: `dog d${dog} ${size}`, src: `/static/art/dog${dog}.png`, alt: "" });
 function dogs(names) {
@@ -524,27 +525,41 @@ async function drawProfile(link) {
   const here = location.hash, data = await api(`/api/profile?name=${encodeURIComponent(wanted || me.name)}`);
   if (location.hash !== here) return;
   const { name } = data, pages = data.pages || [data], badges = pages.flatMap(page => page.badges), played = pages.filter(page => page.stats.length), others = data.everyone.filter(other => other !== name), dog = dogs(data.everyone);
-  const picture = el("div", { class: "portrait" }), choices = el("div", { class: "choices" });
+  const total = played.reduce((sum, page) => sum + (page.count || 0), 0), favorite = [...played].sort((a, b) => b.count - a.count)[0], won = badges.filter(b => b.done).length;
+  const picture = el("div", { class: "portrait" }), choices = el("div", { class: "choices" }), offered = (me.dogs || DOGS.map((_, i) => i)).map(i => [i, DOGS[i] || MORE_DOGS[i]]).filter(([, label]) => label);
+  const kennel = el("section", { class: "stack", hidden: name in (me.avatars || {}) }, el("h2", {}, "Choisis ton chien"), choices);
+  const change = data.mine && el("button", { type: "button", "aria-expanded": String(!kennel.hidden), onclick: () => { kennel.hidden = !kennel.hidden; change.setAttribute("aria-expanded", String(!kennel.hidden)); if (!kennel.hidden) kennel.scrollIntoView({ behavior: "smooth", block: "nearest" }); } }, "Changer de chien");
   const paint = () => {
-    picture.replaceChildren(dogs([name])(name, "huge"));
-    choices.replaceChildren(...DOGS.map((label, i) => el("button", { "aria-pressed": String(me.avatars[name] === i), onclick: run(async () => {
+    const mine = dogOf([name], name);
+    picture.className = `portrait d${mine}`;
+    picture.replaceChildren(face(mine, "huge"));
+    choices.replaceChildren(...offered.map(([i, label]) => el("button", { "aria-pressed": String(me.avatars[name] === i), onclick: run(async () => {
       await api("/api/avatar", { avatar: i });
       me.avatars = { ...me.avatars, [name]: i };
       paint(); drawMe();
-      choices.children[i].focus();
+      choices.querySelector("[aria-pressed=true]").focus({ preventScroll: true });
     }) }, face(i), label)));
   };
   paint();
   const badge = b => { const [emoji, ...words] = b.name.split(" "); return el("li", { class: b.done ? "done" : null }, el("i", { "aria-hidden": "true" }, emoji), el("strong", {}, words.join(" ")), el("span", {}, b.text), !b.done && el("small", {}, "À débloquer")); };
-  clear(el("section", { class: "profile" }, picture, el("div", { class: "stack" }, el("h1", {}, name), el("p", { class: "bubble" }, played.length ? `${badges.filter(b => b.done).length} succès sur ${badges.length}` : data.mine ? "Tes stats se rempliront après ta première partie." : "Pas encore de partie terminée."))),
-    data.mine && el("section", { class: "stack" }, el("h2", {}, "Choisis ton chien"), choices),
+  // Un seul jeu affiché à la fois : on en change en touchant son chien.
+  const sheet = el("div", { class: "panel record" }), picks = played.map(page => el("button", { type: "button", onclick: () => turn(page) }, el("img", { src: `/static/art/star-${page.id}.webp`, alt: "" }), el("span", {}, page.game)));
+  const turn = page => {
+    picks.forEach((button, i) => button.setAttribute("aria-pressed", String(played[i] === page)));
+    sheet.replaceChildren(el("div", { class: "stats" }, fields(page.stats)),
+      el("div", { class: page.roles.length ? null : "pf-only" }, el("h3", {}, "Dernières parties"), el("ul", { class: "plain lines" }, page.history.map(g => el("li", {}, el("span", {}, el("strong", {}, g.role), `${g.won ? "Victoire" : "Défaite"}, ${day(g.date)}`), el("strong", { class: tone(g.points) }, signed(g.points)))))),
+      page.roles.length > 0 ? el("div", {}, el("h3", {}, "Rôles joués"), el("ul", { class: "played" }, page.roles.map(([role, count]) => el("li", {}, role, el("b", {}, `${count}`))))) : "");
+  };
+  if (favorite) turn(favorite);
+  clear(el("section", { class: "profile" }, picture, el("div", { class: "stack" }, el("h1", {}, name),
+      played.length ? el("ul", { class: "pf-facts" }, el("li", {}, el("b", {}, `${total}`), total > 1 ? "manches jouées" : "manche jouée"), el("li", {}, el("b", {}, `${played.length}`), played.length > 1 ? "jeux essayés" : "jeu essayé"), el("li", {}, el("b", {}, `${won} sur ${badges.length}`), "succès"), el("li", {}, el("b", {}, favorite.game), "jeu préféré"))
+        : el("p", {}, data.mine ? "Tes stats se rempliront après ta première partie." : "Pas encore de partie terminée."),
+      data.mine && el("div", { class: "row" }, change, el("button", { class: "small", onclick: run(async () => { await api("/api/logout", {}); me = null; keepSeat(null); route(); }) }, "Se déconnecter")))),
+    data.mine && kennel,
+    played.length > 0 && el("section", { class: "stack" }, el("h2", {}, data.mine ? "Tes jeux" : "Ses jeux"), played.length > 1 && el("div", { class: "pf-games" }, picks), sheet),
     data.riot && (data.mine || data.riot.name) && drawRiot(data),
-    ...played.map(page => el("section", { class: "stack" }, el("h2", {}, page.game), el("div", { class: "panel record" }, el("div", { class: "stats" }, fields(page.stats)),
-      el("div", {}, el("h3", {}, "Dernières parties"), el("ul", { class: "plain lines" }, page.history.map(g => el("li", {}, el("span", {}, el("strong", {}, g.role), `${g.won ? "Victoire" : "Défaite"}, ${day(g.date)}`), el("strong", { class: tone(g.points) }, signed(g.points)))))),
-      page.roles.length > 0 && el("div", {}, el("h3", {}, "Rôles joués"), el("ul", { class: "played" }, page.roles.map(([role, count]) => el("li", {}, role, el("b", {}, `${count}`)))))))),
-    badges.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Succès"), el("ul", { class: "medals" }, [...badges].sort((a, b) => b.done - a.done).map(badge))),
-    others.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))),
-    data.mine && el("div", { class: "row" }, el("button", { class: "small", onclick: run(async () => { await api("/api/logout", {}); me = null; keepSeat(null); route(); }) }, "Se déconnecter")));
+    badges.length > 0 && el("section", { class: "stack" }, el("header", { class: "heading" }, el("h2", {}, "Succès"), el("strong", { class: "phase" }, `${won} sur ${badges.length}`)), el("ul", { class: "medals" }, [...badges].sort((a, b) => b.done - a.done).map(badge))),
+    others.length > 0 && el("section", { class: "stack" }, el("h2", {}, "Le reste de la meute"), el("div", { class: "mates" }, others.map(other => el("a", { href: profileHash(other) }, dog(other), other)))));
 }
 
 // Le pseudo LoL : il sert à vérifier les missions d'Among Legends après la partie.

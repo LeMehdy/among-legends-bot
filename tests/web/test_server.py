@@ -334,7 +334,7 @@ async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
     assert (await last(ws))["avatars"] == {}
     assert (await nox.post("/api/avatar", avatar=7))[0] == 200
     assert (await last(ws))["avatars"] == {"Nox": 7}
-    for wrong in (AVATARS, -1, True, "3", None):
+    for wrong in (12, 13, 26, -1, True, "3", None):
         assert (await nox.post("/api/avatar", avatar=wrong))[0] == 400
     seen = await (await lila.client.get("/api/profile?name=nox")).json()
     assert seen["name"] == "Nox" and not seen["mine"] and seen["everyone"] == ["Lila", "Nox"]
@@ -346,7 +346,7 @@ async def test_profile_picture_reaches_everyone_and_survives_a_restart(world):
 
 
 def test_every_picture_exists():
-    assert all((STATIC / "art" / f"dog{i}.png").exists() for i in range(AVATARS))
+    assert all((STATIC / "art" / f"dog{i}.png").exists() for i in AVATARS)
 
 
 async def test_the_dial_moves_live_for_the_others(world):

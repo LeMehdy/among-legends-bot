@@ -485,4 +485,4 @@ class WordImpostor(PartyGame):
         stats = [] if not rows else [["Manches gagnées", won(rows)], ["Points", str(sum(row["points"] for row in rows))], ["Gagnées en imposteur", won(by_role[IMPOSTEUR])], ["Gagnées en SadDoggo", won(by_role[SADDOGGO])],
                                      ["Bons votes dans la meute", f"{sum(row['good_votes'] for row in by_role[MEUTE])}/{sum(row['votes'] for row in by_role[MEUTE])}"]]
         history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": f"{row['word']}, {ROLES[row['role']]}", "points": row["points"]} for row in rows[:8]]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(rows)}

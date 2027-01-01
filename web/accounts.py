@@ -14,7 +14,7 @@ from game.storage import Storage
 SESSION_SECONDS = 60 * 24 * 3600
 RESET_SECONDS = 24 * 3600
 MAX_FAILURES, FAILURE_WINDOW = 10, 300
-AVATARS = 12  # images static/art/dog0.png, dog1.png…
+AVATARS = (*range(12), *range(14, 26))  # images static/art/dog<numéro>.png ; 12 est le SadDoggo et 13 le démon des cartes
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -126,7 +126,7 @@ class Accounts:
         return Account(row["id"], row["name"], bool(row["admin"]))
 
     async def set_avatar(self, account: Account, avatar) -> None:
-        if type(avatar) is not int or not 0 <= avatar < AVATARS:
+        if type(avatar) is not int or avatar not in AVATARS:
             raise AccountError("Cette photo n'existe pas.")
         async with self._lock:
             await self._db.execute("INSERT OR REPLACE INTO avatars VALUES(?,?)", (account.id, avatar))

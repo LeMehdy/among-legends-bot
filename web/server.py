@@ -16,7 +16,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from aiohttp.web_fileresponse import CONTENT_TYPES
 
 from game.storage import Storage
-from web.accounts import INVITE_ALPHABET, SESSION_SECONDS, Account, AccountError, Accounts
+from web.accounts import AVATARS, INVITE_ALPHABET, SESSION_SECONDS, Account, AccountError, Accounts
 from web.games.catalog import GAMES
 from web.riot_link import RiotLink
 from web.rooms import ActionError, RoomGame
@@ -286,7 +286,7 @@ class Site:
 
     async def me(self, request):
         account = await self.account(request)
-        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code(), "avatars": self.accounts.avatars, "games": game_list()}
+        data = {"name": account.name, "admin": account.admin, "invite": await self.accounts.invite_code(), "avatars": self.accounts.avatars, "dogs": AVATARS, "games": game_list()}
         if account.admin:
             data["players"], data["manage"] = await self.accounts.players(), True
         return web.json_response(data)
@@ -351,7 +351,7 @@ class Site:
         """Profil d'un joueur, visible par tous les comptes."""
         account = await self.account(request)
         shown = await self.accounts.find(request.query.get("name") or account.name)
-        pages = [await game.player_page(self.storage, shown.id) for game in GAMES.values()]
+        pages = [{"id": game.game_id, **await game.player_page(self.storage, shown.id)} for game in GAMES.values()]
         return web.json_response({"name": shown.name, "mine": shown.id == account.id, "everyone": await self.accounts.everyone(), "riot": {"name": self.riot.name(shown.id), "checks": self.riot.ready}, "pages": pages})
 
     async def link_riot(self, request):

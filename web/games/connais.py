@@ -262,4 +262,4 @@ class KnowMe(PartyGame):
             stats += [["Te connaît le mieux", f"{friends[0]['name']}, {friends[0]['found']} sur {friends[0]['asked']}"]] if friends and friends[0]["found"] else []
         rows = await (await db.execute("SELECT g.found,g.points,q.played_at,q.question,q.subject FROM connais_guesses g JOIN connais_questions q ON q.id=g.question_id WHERE g.user_id=? ORDER BY q.id DESC LIMIT 8", (user_id,))).fetchall()
         history = [{"date": row["played_at"] * 1000, "won": bool(row["found"]), "role": row["question"].replace("{nom}", row["subject"]), "points": row["points"]} for row in rows]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": sum(row["asked"] for row in known)}

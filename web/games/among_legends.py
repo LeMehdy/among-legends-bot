@@ -621,4 +621,4 @@ class AmongLegends(RoomGame):
         history = [{"date": r.started_at, "won": r.won, "role": role(r.initial_role, r.final_role), "points": r.total} for r in await storage.recent_results(user_id, 8)]
         done = {row[0] for row in await storage.achievements_of(user_id)}
         badges = [{"name": f"{a['emoji']} {a['nom']}", "text": a["description"], "done": a["id"] in done} for a in load_achievements(ROOT / "config" / "achievements.yaml")]
-        return {"game": cls.game_name, "stats": stats, "roles": played, "history": history, "badges": badges}
+        return {"game": cls.game_name, "stats": stats, "roles": played, "history": history, "badges": badges, "count": profile.games if profile else 0}

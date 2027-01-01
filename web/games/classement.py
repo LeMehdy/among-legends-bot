@@ -302,4 +302,4 @@ class BlindRanking(PartyGame):
             match = max(opinions, key=lambda row: row["affinity"])
             stats.append(["Meilleure entente", f"{match['rival']}, {match['affinity']} %"])
         history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": row["title"], "points": row["points"]} for row in tops[:8]]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(tops) + len(opinions)}

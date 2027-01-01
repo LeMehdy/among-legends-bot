@@ -347,4 +347,4 @@ class Quiz(PartyGame):
         if themes and themes[0]["found"]:
             stats.append(["Meilleur thème", f"{themes[0]['theme']}, {themes[0]['found']} sur {themes[0]['asked']}"])
         history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": f"À {row['size']} joueurs", "points": row["points"]} for row in rows[:8]]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(rows)}

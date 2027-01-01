@@ -269,4 +269,4 @@ class BombParty(PartyGame):
         longest = max((row["longest"] for row in rows), key=lambda word: len(plain(word)), default="")
         stats = [["Manches", str(len(rows))], ["Gagnées", str(sum(row["won"] for row in rows))], ["Mots trouvés", str(sum(row["words"] for row in rows))], ["Plus long mot", longest or "–"]] if rows else []
         history = [{"date": row["played_at"] * 1000, "won": bool(row["won"]), "role": f"À {row['size']} joueurs", "points": row["points"]} for row in rows[:8]]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(rows)}

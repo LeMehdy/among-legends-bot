@@ -358,4 +358,4 @@ class Wavelength(PartyGame):
         stats = [] if not rows else [["Manches", str(len(rows))], ["Points", str(sum(row["points"] for row in rows))], ["Dans le mille", str(sum(row["part"] != "bet" and row["dial_points"] == 4 for row in rows))], ["Indices donnés", str(len(clues))],
                                      ["Indices réussis", f"{sum(row['dial_points'] > 0 for row in clues)}/{len(clues)}"], ["Écart moyen de tes indices", f"{sum(row['gap'] for row in clues) / len(clues):.0f} sur 100" if clues else "–"]]
         history = [{"date": row["played_at"] * 1000, "won": row["points"] > 0, "role": row["card"], "points": row["points"]} for row in rows[:8]]
-        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": []}
+        return {"game": cls.game_name, "stats": stats, "roles": [], "history": history, "badges": [], "count": len(rows)}
