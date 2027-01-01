@@ -88,6 +88,15 @@ def test_scores(size, bid, deal, partner, extra, each, taker, ally):
     assert taker + ally == each * (size - 1 - partner)
 
 
+def test_robot_reads_what_the_tricks_showed():
+    king, low = r.card_of(0, 14), r.card_of(0, 2)
+    tricks = [([[1, low], [2, r.card_of(1, 3)], [3, 9], [4, 5]], 3)]
+    empty, highest = tarot_bot._limits(tricks, [])
+    assert empty == {2: {0, r.TRUMP}, 3: {0}, 4: {0}} and highest == {4: 9}
+    dealt = tarot_bot._imagine([king, 20, 30], {1: 1, 2: 1, 3: 1}, {king: [1], 20: [1, 3], 30: [1, 2, 3]})
+    assert dealt == {1: [king], 2: [30], 3: [20]}
+
+
 def test_slam_bonus():
     full = dict(points=182, bouts=3, petit=None, slam="attack")
     assert r.score(4, 1, full, False, 0, True)["each"] - r.score(4, 1, full, False)["each"] == 200
@@ -95,7 +104,8 @@ def test_slam_bonus():
 
 
 @pytest.mark.parametrize("size", [3, 4, 5])
-async def test_robots_play_whole_deals(size):
+async def test_robots_play_whole_deals(size, monkeypatch):
+    monkeypatch.setattr(tarot_bot, "WORLDS", 2)  # assez pour passer par le calcul, sans y rester des minutes
     random.seed(size)
     room, now, results = Tarot(None), 1000.0, 0
     room.size, room.host_id, room.players, room.test = size, 1, [[1, "Nox"]], True

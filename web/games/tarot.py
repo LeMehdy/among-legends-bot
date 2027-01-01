@@ -347,10 +347,12 @@ class Tarot(PartyGame):
         if self.phase == "dog":
             return self._discard(tarot_bot.choose_discard(hand, len(self.dog), self.called) if self.bid < 3 else [], False, now)
         trick = [] if len(self.trick) == size else self.trick
-        seen = [card for cards, _ in self.tricks for _, card in cards]
         if uid < 0 and self._handful(uid):
             self._show(uid)
-        self._play(tarot_bot.choose_card(hand, trick, self._legal(), uid, self.taker, self._mates(uid), size, seen, len(hand), not self.tricks), now)
+        open_dog = self.bid < 3  # le chien a été montré, puis remplacé par l'écart que seul le preneur connaît
+        partner = self.partner if self.shown_partner or uid == self.partner else None
+        card = tarot_bot.think(hand, trick, self._legal(), uid, self.seats, self.taker, partner, self.tricks, self.bid, self.called, self.dog if open_dog else (), self.aside if open_dog and uid == self.taker else (), self._mates(uid))
+        self._play(card, now)
 
     def tick(self, now):
         if self.phase not in MOVES:

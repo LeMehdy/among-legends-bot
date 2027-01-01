@@ -18,12 +18,18 @@ HANDFULS = {3: (13, 15, 18), 4: (10, 13, 15), 5: (8, 10, 13)}
 HANDFUL_NAMES, HANDFUL_POINTS = ("Poignée", "Double poignée", "Triple poignée"), (20, 30, 40)
 
 
+# Tables : les robots posent ces questions des milliers de fois par carte jouée.
+_SUIT = [None if card == EXCUSE else TRUMP if card <= MONDE else (card - 22) // 14 for card in range(78)]
+_RANK = [card if card <= MONDE else (card - 22) % 14 + 1 for card in range(78)]
+_VALUE = [9 if card in BOUTS else 1 if card <= MONDE else {14: 9, 13: 7, 12: 5, 11: 3}.get(_RANK[card], 1) for card in range(78)]
+
+
 def suit(card: int) -> int | None:
-    return None if card == EXCUSE else TRUMP if card <= MONDE else (card - 22) // 14
+    return _SUIT[card]
 
 
 def rank(card: int) -> int:
-    return card if card <= MONDE else (card - 22) % 14 + 1
+    return _RANK[card]
 
 
 def card_of(color: int, value: int) -> int:
@@ -46,9 +52,7 @@ def name(card: int) -> str:
 
 def value(card: int) -> int:
     """Valeur en demi-points : 9 pour un bout ou un roi, 7, 5, 3, et 1 pour les autres."""
-    if card in BOUTS:
-        return 9
-    return 1 if is_trump(card) else {14: 9, 13: 7, 12: 5, 11: 3}.get(rank(card), 1)
+    return _VALUE[card]
 
 
 def sort_hand(cards) -> list[int]:
