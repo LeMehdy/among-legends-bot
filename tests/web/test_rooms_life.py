@@ -187,6 +187,15 @@ async def test_the_page_gives_a_full_address_for_previews(world):
     assert 'content="https://jeux.exemple.net/static/art/partage.jpg"' in text and "{site}" not in text
 
 
+async def test_an_open_page_can_tell_the_site_was_updated(world):
+    nox = await world[1]("Nox")
+    page = await (await nox.client.get("/")).text()
+    code = (await nox.post("/api/rooms", game="tarot"))[1]["code"]
+    for room in ("", code):
+        state = await last(await nox.ws(room))
+        assert len(state["version"]) == 12 and f'name="version" content="{state["version"]}"' in page
+
+
 async def test_pc_stays_awake_while_someone_plays(world):
     site, player, clock, _ = world
     calls = []

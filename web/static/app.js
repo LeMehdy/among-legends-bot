@@ -615,6 +615,22 @@ function drawRules(id) {
     el("section", { class: "stack" }, el("h2", {}, "Pour éviter les disputes"), el("div", { class: "questions" }, game.questions.map(([question, answer]) => el("details", { class: "panel" }, el("summary", {}, question), el("p", {}, answer))))));
 }
 
+// ── Mise à jour du site ──────────────────────────────────────────────────
+// Une page ouverte avant une mise à jour ne connaît pas les nouveaux jeux. Elle se recharge seule quand ça ne gêne personne ; en pleine partie, elle le propose.
+let stale = false;
+function refreshIfOld() {
+  stale = Boolean(state.version) && state.version !== document.querySelector("meta[name=version]").content;
+  if (!stale) { $("stale").hidden = true; return false; }
+  if (state.type === "room" && state.phase !== "Lobby" && roomGame === state.game_id) { $("stale").hidden = false; return false; }
+  try {
+    if (sessionStorage.fresh === state.version) return stale = false; // déjà rechargée pour cette version : on n'insiste pas
+    sessionStorage.fresh = state.version;
+  } catch { return stale = false; } // stockage bloqué
+  location.reload();
+  return true;
+}
+$("stale").querySelector("button").onclick = () => location.reload();
+
 // ── Direct ───────────────────────────────────────────────────────────────
 function disconnect() {
   clearTimeout(retryTimer); clearTimeout(lostTimer);
@@ -635,6 +651,7 @@ function connect(room) {
     if (message.type === "reaction") return state?.type === "room" && showMood(message.by, message.kind);
     if (message.type === "live") return Object.values(boards).find(board => board.live)?.live(message) ?? (bomb ? bomb.live(message) : dial?.live(message, () => dogs(state.players.map(p => p.name))(message.by)));
     state = message; stateAt = performance.now();
+    if (refreshIfOld()) return;
     if (state.invite) me.invite = state.invite;
     if (state.avatars) { me.avatars = state.avatars; drawMe(); }
     draw();
@@ -664,6 +681,7 @@ function draw() {
 
 // ── Navigation ───────────────────────────────────────────────────────────
 function route() {
+  if (stale) return location.reload(); // on change de page : le bon moment pour prendre la nouvelle version
   disconnect();
   fail();
   state = null; drawn = {};

@@ -56,8 +56,8 @@ def value(card: int) -> int:
 
 
 def sort_hand(cards) -> list[int]:
-    """Comme on tient ses cartes : noires et rouges alternées, atouts au milieu, Excuse au bout."""
-    place = {0: 0, 1: 1, TRUMP: 2, 3: 3, 2: 4}
+    """Comme on tient ses cartes : noires et rouges alternées, puis les atouts à droite, Excuse au bout."""
+    place = {0: 0, 1: 1, 3: 2, 2: 3, TRUMP: 4}
     return sorted(cards, key=lambda c: (5, 0) if c == EXCUSE else (place[suit(c)], rank(c)))
 
 

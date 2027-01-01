@@ -215,3 +215,8 @@ async def test_leaving_absent_and_slow_players_never_block(world):
     assert game.phase == "result"
     await game.act(nox, "Nox", "next", {}, clock[0])
     assert len(game.players) == 3 and kiwi not in game.people()
+
+
+def test_trumps_sit_on_the_right_of_the_hand():
+    hand = r.sort_hand(range(78))
+    assert all(r.suit(c) != r.TRUMP for c in hand[:56]) and hand[56:] == [*range(1, 22), r.EXCUSE]

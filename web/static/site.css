@@ -24,6 +24,7 @@ h1, h2, .toy { color: #fff; letter-spacing: -.01em; text-shadow: var(--glow); }
 .panel h1, .panel h2, .order h2, .plain-title { color: inherit; text-shadow: none; font-size: clamp(24px, 2.4vw, 30px); }
 p { margin: 0; max-width: 70ch; white-space: pre-line; }
 a { color: inherit; }
+#stale { position: fixed; z-index: 5; left: 14px; top: 84px; display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 12px 10px 18px; border-radius: 18px; background: var(--chip); color: #fff; box-shadow: var(--lift); font-weight: 600; } #stale[hidden] { display: none; } @media (max-width: 760px) { #stale { top: auto; bottom: calc(82px + env(safe-area-inset-bottom)); font-size: 15px; } }
 main, #error, #offline { max-width: 1160px; margin: 0 auto; padding: 24px clamp(14px, 3vw, 36px); }
 main { display: grid; gap: 44px; padding-top: var(--bar); padding-bottom: 90px; } main > *, main h2 { scroll-margin-top: calc(var(--bar) - 12px); }
 main > * { grid-column: 1; }

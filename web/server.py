@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -24,6 +25,8 @@ from web.trophies import trophies
 
 LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
+# Empreinte des fichiers de la page au démarrage : une page restée ouverte pendant une mise à jour sait ainsi qu'elle est dépassée.
+VERSION = hashlib.sha256(b"".join(file.read_bytes() for file in sorted(STATIC.iterdir()) if file.is_file())).hexdigest()[:12]
 CONTENT_TYPES.add_type("image/webp", ".webp")  # inconnu de Python 3.12
 COOKIE = "site_session"
 LIVE_PER_SECOND = 60  # gestes en direct acceptés par page
@@ -286,7 +289,7 @@ class Site:
             # Les salons à rejoindre d'abord, les parties finies en dernier.
             shown = sorted((r for r in self.rooms.values() if not r.game.cancelled and self.open_room(r.code, client.account)), key=lambda r: (r.game.finished, not r.game.summary()["open"], -r.touched_at))
             rooms = [{"code": r.code, "game": r.game.game_name, "test": r.game.test, **r.game.summary()} for r in shown]
-            return {"type": "home", "avatars": self.accounts.avatars, "invite": self.accounts.invite, "rooms": rooms, "games": game_list()}
+            return {"type": "home", "version": VERSION, "avatars": self.accounts.avatars, "invite": self.accounts.invite, "rooms": rooms, "games": game_list()}
         room = self.open_room(client.room, client.account)
         if room is None:
             return {"type": "gone"}
@@ -297,7 +300,7 @@ class Site:
         view["evening"] = self._evening(room, client.viewer)
         if room.game.test:
             view["test"] = {"viewing": client.viewer, "actions": room.game.test_actions(client.viewer, now)}
-        return {"type": "room", "avatars": self.accounts.avatars, "invite": self.accounts.invite, "reactions": REACTIONS if client.viewer in room.game.people() else (), "code": room.code, "game": room.game.game_name, "game_id": room.game.game_id, "messages": room.game.inbox(client.viewer, now), **view}
+        return {"type": "room", "version": VERSION, "avatars": self.accounts.avatars, "invite": self.accounts.invite, "reactions": REACTIONS if client.viewer in room.game.people() else (), "code": room.code, "game": room.game.game_name, "game_id": room.game.game_id, "messages": room.game.inbox(client.viewer, now), **view}
 
     async def publish(self, room: Room) -> None:
         await asyncio.gather(*(self._send(c) for c in list(self.clients) if c.room in (None, room.code)))
@@ -540,7 +543,7 @@ async def _page(request: web.Request) -> web.Response:
     # Discord demande une adresse complète pour l'image d'aperçu d'un lien.
     host = request.host if re.fullmatch(r"[\w.\-]+(:\d+)?", request.host) else "localhost"
     scheme = "https" if request.headers.get("X-Forwarded-Proto") == "https" else request.scheme
-    return web.Response(text=(STATIC / "index.html").read_text(encoding="utf-8").replace("{site}", f"{scheme}://{host}"), content_type="text/html")
+    return web.Response(text=(STATIC / "index.html").read_text(encoding="utf-8").replace("{site}", f"{scheme}://{host}").replace("{version}", VERSION), content_type="text/html")
 
 
 async def body(request: web.Request, *required: str) -> dict[str, Any]:
