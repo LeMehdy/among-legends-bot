@@ -1,0 +1,23 @@
+/* Le style du site tient dans ces variables : c'est le premier fichier à changer pour un nouveau look. */
+@font-face { font-family: Fredoka; src: url(fonts/fredoka.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --ink: #1b0d35;            /* texte sur l'or et les couleurs claires */
+  --panel: #21123ff0;        /* panneaux */
+  --chip: #1c0e38e0;         /* étiquettes posées sur le décor */
+  --line: #ffffff2b;
+  --gold: #ffc24d;           /* action, choix, page courante */
+  --pick: #ffc24d;
+  --win: #86e29b;            /* bonne réponse, victoire */
+  --accent: #a98bff;
+  --edge: inset 0 0 0 1px #ffffff26;
+  --lift: 0 0 0 1px #ffffff21, 0 18px 38px -16px #08021acc;
+  --glow: 0 2px 18px #12062699, 0 1px 3px #12062666;
+  --radius: 20px;
+  --font: Fredoka, "Trebuchet MS", system-ui, sans-serif;
+  --font-title: var(--font);
+  --text: #fbf7ff;
+  --muted: #c9bbe8;
+  --good: #a5ecae;
+  --bad: #ffb9ae;
+}

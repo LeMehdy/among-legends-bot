@@ -1,0 +1,165 @@
+# Vrais top 10 du classement à l'aveugle, du 1er au 10e : « élément | valeur ».
+# Deux éléments de même valeur sont à égalité : les deux places sont acceptées.
+# Pour ajouter un top, il suffit d'écrire ici puis de relancer le site. Donne toujours la source et la date.
+- name: Films les plus rentables au cinéma
+  family: Cinéma
+  hint: Recettes dans le monde entier, sans compter l'inflation
+  source: Wikipédia, List of highest-grossing films, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_highest-grossing_films
+  items: ["Avengers: Endgame | 2,94 milliards $", "Avatar | 2,92 milliards $", "Spider-Man: Brand New Day | 2,54 milliards $", "Avatar : La Voie de l'eau | 2,33 milliards $", "Titanic | 2,26 milliards $", "Ne Zha 2 | 2,22 milliards $", "Star Wars : Le Réveil de la Force | 2,07 milliards $", "Avengers: Infinity War | 2,05 milliards $", "Spider-Man: No Way Home | 1,92 milliard $", "Zootopie 2 | 1,87 milliard $"]
+- name: Films d'animation les plus rentables
+  family: Cinéma
+  hint: Recettes dans le monde entier, sans compter l'inflation
+  source: Wikipédia, List of highest-grossing animated films, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_highest-grossing_animated_films
+  items: ["Ne Zha 2 | 2,22 milliards $", "Zootopie 2 | 1,87 milliard $", "Vice-Versa 2 | 1,70 milliard $", "Le Roi lion (2019) | 1,66 milliard $", "La Reine des neiges 2 | 1,45 milliard $", "Super Mario Bros. le film | 1,36 milliard $", "La Reine des neiges | 1,29 milliard $", "Les Indestructibles 2 | 1,24 milliard $", "Les Minions | 1,159 milliard $", "Toy Story 5 | 1,150 milliard $"]
+- name: Films les plus vus au cinéma en France
+  family: Cinéma
+  hint: Nombre d'entrées, toutes sorties confondues
+  source: Wikipédia, Liste des plus gros succès du box-office en France, 31 décembre 2026
+  url: https://fr.wikipedia.org/wiki/Liste_des_plus_gros_succ%C3%A8s_du_box-office_en_France
+  items: ["Titanic | 22,3 millions", "Bienvenue chez les Ch'tis | 20,5 millions", "Intouchables | 19,5 millions", "Blanche-Neige et les Sept Nains | 18,4 millions", "La Grande Vadrouille | 17,3 millions", "Autant en emporte le vent | 16,7 millions", "Avatar | 15,3 millions", "Astérix et Obélix : Mission Cléopâtre | 14,97 millions", "Il était une fois dans l'Ouest | 14,91 millions", "Le Livre de la jungle | 14,82 millions"]
+- name: Jeux vidéo les plus vendus
+  family: Jeux et mangas
+  hint: Nombre d'exemplaires vendus, toutes consoles confondues
+  source: Wikipédia, List of best-selling video games, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_best-selling_video_games
+  items: ["Tetris | 520 millions", "Minecraft | 425 millions", "GTA V | 235 millions", "Red Dead Redemption 2 | 89 millions", "Wii Sports | 82,9 millions", "Mario Kart 8 | 80,5 millions", "PUBG | 80 millions", "Terraria | 70 millions", "Skyrim | 65 millions", "The Witcher 3 | 65 millions"]
+- name: Jeux Switch les plus vendus
+  family: Jeux et mangas
+  hint: Nombre d'exemplaires vendus sur la première Switch
+  source: Wikipédia, List of best-selling Nintendo Switch video games, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_best-selling_Nintendo_Switch_video_games
+  items: ["Mario Kart 8 Deluxe | 72,0 millions", "Animal Crossing: New Horizons | 50,6 millions", "Super Smash Bros. Ultimate | 38,5 millions", "Zelda: Breath of the Wild | 34,3 millions", "Super Mario Odyssey | 31,1 millions", "Pokémon Écarlate et Violet | 28,7 millions", "Pokémon Épée et Bouclier | 27,4 millions", "Zelda: Tears of the Kingdom | 22,9 millions", "Super Mario Party | 21,4 millions", "New Super Mario Bros. U Deluxe | 19,2 millions"]
+- name: Mangas les plus vendus
+  family: Jeux et mangas
+  hint: Nombre approximatif de tomes en circulation
+  source: Wikipédia, List of best-selling manga, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_best-selling_manga
+  items: ["One Piece | 600 millions", "Doraemon | 300 millions", "Golgo 13 | 300 millions", "Détective Conan | 270 millions", "Dragon Ball | 260 millions", "Naruto | 250 millions", "Demon Slayer | 220 millions", "Slam Dunk | 185 millions", "KochiKame | 157 millions", "Jujutsu Kaisen | 150 millions"]
+- name: Univers qui ont rapporté le plus d'argent
+  family: Jeux et mangas
+  hint: Films, jeux et produits dérivés réunis, chiffres estimés
+  source: Wikipédia, List of highest-grossing media franchises, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_highest-grossing_media_franchises
+  items: ["Pokémon | 130,7 milliards $", "Mickey et ses amis | 61,2 milliards $", "Winnie l'ourson | 50,2 milliards $", "Star Wars | 46,7 milliards $", "Princesses Disney | 45,4 milliards $", "Call of Duty | 40 milliards $", "Anpanman | 38,4 milliards $", "Marvel Cinematic Universe | 37,5 milliards $", "Barbie | 36,3 milliards $", "Harry Potter | 35,1 milliards $"]
+- name: Chaînes YouTube les plus suivies
+  family: Internet et musique
+  hint: Nombre d'abonnés
+  source: Wikipédia, List of most-subscribed YouTube channels, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_most-subscribed_YouTube_channels
+  items: ["MrBeast | 533 millions", "T-Series | 317 millions", "Cocomelon | 204 millions", "SET India | 191 millions", "Stokes Twins | 151 millions", "Vlad and Niki | 151 millions", "Kids Diana Show | 139 millions", "KIMPRO | 136 millions", "Like Nastya | 134 millions", "Alejo Igoa | 128 millions"]
+- name: Chaînes Twitch les plus suivies
+  family: Internet et musique
+  hint: Nombre d'abonnés gratuits (followers)
+  source: Wikipédia, List of most-followed Twitch channels, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_most-followed_Twitch_channels
+  items: ["Kai Cenat | 21,4 millions", "Ibai | 20,4 millions", "Ninja | 19,3 millions", "Auronplay | 17 millions", "Rubius | 16,5 millions", "xQc | 12,5 millions", "EasyLiker | 12,3 millions", "TheGrefg | 12,3 millions", "Juansguarnizo | 11,7 millions", "Tfue | 11,5 millions"]
+- name: Comptes Instagram les plus suivis
+  family: Internet et musique
+  hint: Nombre d'abonnés
+  source: Wikipédia, List of most-followed Instagram accounts, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_most-followed_Instagram_accounts
+  items: ["Instagram | 686 millions", "Cristiano Ronaldo | 681 millions", "Lionel Messi | 515 millions", "Selena Gomez | 399 millions", "Dwayne Johnson (The Rock) | 380 millions", "Kylie Jenner | 378 millions", "Ariana Grande | 360 millions", "Kim Kardashian | 343 millions", "Beyoncé | 298 millions", "Khloé Kardashian | 291 millions"]
+- name: Comptes TikTok les plus suivis
+  family: Internet et musique
+  hint: Nombre d'abonnés
+  source: Wikipédia, List of most-followed TikTok accounts, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_most-followed_TikTok_accounts
+  items: ["Khaby Lame | 162,9 millions", "Charli D'Amelio | 160,5 millions", "MrBeast | 149 millions", "TikTok | 97,3 millions", "Bella Poarch | 91,1 millions", "Addison Rae | 87,4 millions", "Willie Salim | 86,7 millions", "Zach King | 86,7 millions", "Kimberly Loaiza | 83,5 millions", "FIFA World Cup | 82,8 millions"]
+- name: Chansons les plus écoutées sur Spotify
+  family: Internet et musique
+  hint: Nombre d'écoutes depuis leur sortie
+  source: Wikipédia, List of Spotify streaming records, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_Spotify_streaming_records
+  items: ["Blinding Lights (The Weeknd) | 5,75 milliards", "Shape of You (Ed Sheeran) | 5,26 milliards", "Sweater Weather (The Neighbourhood) | 5,14 milliards", "Starboy (The Weeknd et Daft Punk) | 4,95 milliards", "As It Was (Harry Styles) | 4,77 milliards", "One Dance (Drake) | 4,64 milliards", "Sunflower (Post Malone et Swae Lee) | 4,62 milliards", "Someone You Loved (Lewis Capaldi) | 4,54 milliards", "Die With a Smile (Lady Gaga et Bruno Mars) | 4,26 milliards", "Perfect (Ed Sheeran) | 4,24 milliards"]
+- name: Sites web les plus visités
+  family: Internet et musique
+  hint: Classement mondial de Similarweb
+  source: Similarweb, novembre 2026, repris par Wikipédia
+  url: https://en.wikipedia.org/wiki/List_of_most-visited_websites
+  items: ["Google | 1er", "YouTube | 2e", "Facebook | 3e", "Instagram | 4e", "ChatGPT | 5e", "X (Twitter) | 6e", "TikTok | 7e", "WhatsApp | 8e", "Bing | 9e", "Reddit | 10e"]
+- name: Pays les plus peuplés
+  family: Le monde
+  hint: Nombre d'habitants en 2025
+  source: Banque mondiale, données du 16 décembre 2026
+  url: https://data.worldbank.org/indicator/SP.POP.TOTL
+  items: ["Inde | 1,464 milliard", "Chine | 1,407 milliard", "États-Unis | 342 millions", "Indonésie | 286 millions", "Pakistan | 255 millions", "Nigéria | 238 millions", "Brésil | 213 millions", "Bangladesh | 176 millions", "Russie | 144 millions", "Éthiopie | 135 millions"]
+- name: Pays les plus grands
+  family: Le monde
+  hint: Superficie totale, lacs et rivières compris
+  source: Banque mondiale, données du 16 décembre 2026
+  url: https://data.worldbank.org/indicator/AG.SRF.TOTL.K2
+  items: ["Russie | 17,1 millions de km²", "Canada | 15,6 millions de km²", "États-Unis | 9,8 millions de km²", "Chine | 9,6 millions de km²", "Brésil | 8,5 millions de km²", "Australie | 7,7 millions de km²", "Inde | 3,3 millions de km²", "Argentine | 2,78 millions de km²", "Kazakhstan | 2,72 millions de km²", "Algérie | 2,38 millions de km²"]
+- name: Pays les plus riches
+  family: Le monde
+  hint: Richesse produite en 2025 par tout le pays (PIB)
+  source: Banque mondiale, données du 16 décembre 2026
+  url: https://data.worldbank.org/indicator/NY.GDP.MKTP.CD
+  items: ["États-Unis | 30 770 milliards $", "Chine | 19 498 milliards $", "Allemagne | 5 118 milliards $", "Japon | 4 435 milliards $", "Royaume-Uni | 4 009 milliards $", "Inde | 3 909 milliards $", "France | 3 380 milliards $", "Russie | 2 561 milliards $", "Italie | 2 559 milliards $", "Canada | 2 321 milliards $"]
+- name: Pays les plus visités
+  family: Le monde
+  hint: Touristes étrangers accueillis en 2024
+  source: Wikipédia, World Tourism rankings, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/World_Tourism_rankings
+  items: ["France | 102 millions", "Espagne | 93,8 millions", "États-Unis | 72,4 millions", "Turquie | 60,6 millions", "Italie | 57,7 millions", "Mexique | 45 millions", "Royaume-Uni | 41,8 millions", "Allemagne | 37,5 millions", "Japon | 36,9 millions", "Grèce | 36 millions"]
+- name: Plus grandes villes du monde
+  family: Le monde
+  hint: Habitants de l'agglomération en 2025, selon l'ONU
+  source: ONU 2025, repris par Wikipédia, List of largest cities, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_largest_cities
+  items: ["Jakarta | 41,9 millions", "Dacca | 36,6 millions", "Tokyo | 33,4 millions", "Delhi | 30,2 millions", "Shanghai | 29,6 millions", "Canton | 27,6 millions", "Le Caire | 25,6 millions", "Manille | 24,7 millions", "Calcutta | 22,55 millions", "Séoul | 22,49 millions"]
+- name: Plus grandes villes de France
+  family: Le monde
+  hint: Habitants de la commune, sans la banlieue
+  source: Insee, population 2023, repris par Wikipédia, 31 décembre 2026
+  url: https://fr.wikipedia.org/wiki/Liste_des_communes_de_France_les_plus_peupl%C3%A9es
+  items: ["Paris", "Marseille", "Toulouse", "Lyon", "Nice", "Nantes", "Montpellier", "Strasbourg", "Bordeaux", "Lille"]
+- name: Plus hautes tours du monde
+  family: Le monde
+  hint: Hauteur officielle des immeubles terminés
+  source: Wikipédia, List of tallest buildings, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_tallest_buildings
+  items: ["Burj Khalifa (Dubaï) | 828 m", "Merdeka 118 (Kuala Lumpur) | 679 m", "Tour Shanghai | 632 m", "Tour de l'Horloge (La Mecque) | 601 m", "Ping An (Shenzhen) | 599 m", "Lotte World Tower (Séoul) | 555 m", "One World Trade Center (New York) | 541 m", "CTF Finance Centre (Canton) | 530 m", "CTF Finance Centre (Tianjin) | 530 m", "CITIC Tower (Pékin) | 528 m"]
+- name: Plus grandes îles du monde
+  family: Le monde
+  hint: Superficie, sans compter l'Australie qui est un continent
+  source: Wikipédia, List of largest islands, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_largest_islands
+  items: ["Groenland | 2 108 000 km²", "Nouvelle-Guinée | 774 000 km²", "Bornéo | 723 000 km²", "Madagascar | 593 000 km²", "Île de Baffin | 507 000 km²", "Sumatra | 428 000 km²", "Honshu (Japon) | 228 000 km²", "Île Victoria (Canada) | 219 200 km²", "Grande-Bretagne | 218 600 km²", "Île d'Ellesmere (Canada) | 198 000 km²"]
+- name: Langues les plus parlées
+  family: Le monde
+  hint: Langue maternelle ou apprise, sans les créoles ni les dialectes arabes
+  source: Wikipédia, List of languages by total number of speakers, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_languages_by_total_number_of_speakers
+  items: ["Anglais | 1 493 millions", "Mandarin | 1 183 millions", "Hindi | 611 millions", "Espagnol | 561 millions", "Arabe standard | 335 millions", "Français | 334 millions", "Bengali | 274 millions", "Portugais | 269 millions", "Indonésien | 255 millions", "Ourdou | 246 millions"]
+- name: Buteurs de la Ligue des champions
+  family: Sport
+  hint: Total de buts en carrière
+  source: Wikipédia, List of UEFA Champions League top scorers, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_UEFA_Champions_League_top_scorers
+  items: ["Cristiano Ronaldo | 140 buts", "Lionel Messi | 129 buts", "Robert Lewandowski | 109 buts", "Karim Benzema | 90 buts", "Kylian Mbappé | 78 buts", "Raúl | 71 buts", "Erling Haaland | 63 buts", "Harry Kane | 58 buts", "Thomas Müller | 57 buts", "Ruud van Nistelrooy | 56 buts"]
+- name: Buteurs en équipe nationale
+  family: Sport
+  hint: Total de buts en sélection, hommes
+  source: Wikipédia, List of men's footballers with 50 or more international goals, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_men%27s_footballers_with_50_or_more_international_goals
+  items: ["Cristiano Ronaldo | 146 buts", "Lionel Messi | 126 buts", "Ali Daei (Iran) | 108 buts", "Sunil Chhetri (Inde) | 95 buts", "Romelu Lukaku | 94 buts", "Harry Kane | 93 buts", "Robert Lewandowski | 92 buts", "Mokhtar Dahari (Malaisie) | 89 buts", "Ali Mabkhout (Émirats) | 85 buts", "Ferenc Puskás | 84 buts"]
+- name: Transferts de foot les plus chers
+  family: Sport
+  hint: Prix payé par le nouveau club, bonus compris quand ils sont connus
+  source: Wikipédia, List of most expensive association football transfers, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_most_expensive_association_football_transfers
+  items: ["Neymar au PSG | 222 M€", "Mbappé au PSG | 180 M€", "Enzo Fernández à Manchester City | 145,8 M€", "Isak à Liverpool | 144,5 M€", "Morgan Rogers à Chelsea | 137,3 M€", "Elliot Anderson à Manchester City | 135,5 M€", "João Félix à l'Atlético | 126 M€", "Yan Diomande au Real Madrid | 125 M€", "Barcola à Liverpool | 125 M€", "Enzo Fernández à Chelsea | 121 M€"]
+- name: Marqueurs de l'histoire de la NBA
+  family: Sport
+  hint: Total de points en saison régulière
+  source: Wikipédia, List of NBA career scoring leaders, 31 décembre 2026
+  url: https://en.wikipedia.org/wiki/List_of_National_Basketball_Association_career_scoring_leaders
+  items: ["LeBron James | 43 890", "Kareem Abdul-Jabbar | 38 387", "Karl Malone | 36 928", "Kobe Bryant | 33 643", "Kevin Durant | 33 279", "Michael Jordan | 32 292", "Dirk Nowitzki | 31 560", "Wilt Chamberlain | 31 419", "James Harden | 29 950", "Shaquille O'Neal | 28 596"]
+- name: "LoL : champions avec le plus de points de vie"
+  family: Jeux et mangas
+  hint: Au niveau 18, sans objet ni rune
+  source: Riot Games (Data Dragon), patch 16.24
+  url: https://ddragon.leagueoflegends.com/cdn/16.24.1/data/fr_FR/championFull.json
+  items: ["Galio | 2 742 PV", "Ryze | 2 728 PV", "Alistar | 2 725 PV", "Sylas | 2 674 PV", "Olaf | 2 668 PV", "K'Santé | 2 665 PV", "Thresh | 2 660 PV", "Akali | 2 623 PV", "Illaoi | 2 611 PV", "Sett | 2 608 PV"]

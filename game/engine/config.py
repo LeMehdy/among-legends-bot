@@ -68,6 +68,7 @@ class DroideTimer:
     every_min_minutes: int
     every_max_minutes: int
     orders: tuple[str, ...]
+    items: tuple[str, ...] = ()  # tirés au sort pour remplacer {objet} dans un ordre
 
 
 @dataclass(frozen=True)
@@ -229,9 +230,11 @@ def parse_config(data: dict) -> GameConfig:
     df_min, df_max = check_range(df, "switch_min_minutes", "switch_max_minutes", "timers.double_face")
     d_first_min, d_first_max = check_range(dro, "first_order_min_minute", "first_order_max_minute", "timers.droide")
     d_every_min, d_every_max = check_range(dro, "every_min_minutes", "every_max_minutes", "timers.droide")
+    item_orders = text_list(dro, "item_orders", "timers.droide", 1) if "item_orders" in dro else ()
+    items = text_list(dro, "items", "timers.droide", 1) if item_orders else ()
     timers = TimerConfig(
         DoubleFaceTimer(df_min, df_max, df_start, df_messages),
-        DroideTimer(d_first_min, d_first_max, d_every_min, d_every_max, text_list(dro, "orders", "timers.droide", 1)),
+        DroideTimer(d_first_min, d_first_max, d_every_min, d_every_max, text_list(dro, "orders", "timers.droide", 1) + item_orders, items),
         VoleurTimer(start_min, end_min, name, objective, accuse_end, wrong_points, broken_points, offer_count, cursed_name, cursed_objective, curses, dict(vol_messages)),
     )
     raw_scoring = _mapping(_required(root, "scoring", "configuration"), "scoring")

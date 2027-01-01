@@ -236,3 +236,14 @@ def test_restored_role_gets_back_its_own_state():
     g.steal_role(1, 2, 100 + 60)
     g.accuse(2, 1, 100 + 120)
     assert g._role_state[2] == before and g._role_state[1] == {}
+
+
+def test_droid_item_order_names_a_real_item():
+    droid = replace(CONFIG.timers.droide, orders=("Achète : {objet}.",))
+    g = Game(replace(CONFIG, timers=replace(CONFIG.timers, droide=droid)), 1)
+    for uid in range(1, 6): g.join(uid, f"J{uid}")
+    g.assign_roles(random.Random(1))
+    for p in g.players: p.role_id = "droide" if p.user_id == 1 else "escroc"
+    g.start_match(100, random.Random(3))
+    texts = {e.order for e in g.due_events(100 + 120 * 60) if hasattr(e, "order")}
+    assert len(texts) > 3 and texts <= {f"Achète : {item}." for item in droid.items}

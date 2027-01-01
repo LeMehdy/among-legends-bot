@@ -370,6 +370,8 @@ class Game:
                 self._droid_cycle = list(t.droide.orders)
                 self._rng.shuffle(self._droid_cycle)
             order = self._droid_cycle.pop()
+            if "{objet}" in order:
+                order = order.replace("{objet}", self._rng.choice(t.droide.items))
             at = self._droid_times[self._due_index["droide"]]
             due.append((at, DroidOrder(holder.user_id, order, order)))
             self._timeline.append((at, "droide", {"player": holder.name, "order": order}))

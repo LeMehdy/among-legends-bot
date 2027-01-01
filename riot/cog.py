@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,8 +13,9 @@ from discord.ext import commands, tasks
 
 from game.engine import Phase
 from game.texts import Texts
-from riot.checks import MatchData, Verdict, locate, match_overlaps, verify
+from riot.checks import MatchData, Verdict, verify
 from riot.client import RiotClient, RiotError, RiotKeyError, RiotNotFound
+from riot.finder import find_match
 from riot.store import TagStore, TagTaken, parse_riot_id
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -188,29 +188,7 @@ class RiotCog(commands.Cog):
             check.closed = not tagged  # personne n'a de tag : le rappel a déjà été envoyé
         if not check.puuids:
             return None
-        # L'hôte peut cliquer sur « Partie lancée » bien après le vrai début.
-        since = int(started_at.timestamp()) - 3600
-        seen = Counter()
-        for puuid in check.puuids.values():
-            seen.update(await self.client.match_ids(puuid, since))
-        found = []
-        for match_id, count in seen.items():
-            if count * 2 <= len(check.puuids):
-                continue
-            try:
-                match = await self.client.match(match_id)
-            except RiotNotFound:
-                continue
-            if match_overlaps(match, _ms(started_at), _ms(check.finished_at)) and (place := locate(match, check.puuids)):
-                found.append((match["info"]["gameStartTimestamp"], match_id, match, place))
-        if not found:
-            return None
-        _, match_id, match, (team_id, participants) = min(found, key=lambda row: row[0])
-        try:
-            timeline = await self.client.timeline(match_id)
-        except RiotNotFound:
-            timeline = None
-        return MatchData(match, timeline, team_id, participants)
+        return await find_match(self.client, check.puuids, _ms(started_at), _ms(check.finished_at))
 
     # ── Points d'appel de la fin de partie (game/cog.py) ─────────────────
     def apply_verdicts(self, game, force: bool = False) -> None:
