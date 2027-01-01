@@ -200,4 +200,29 @@ export const RULES = [{
     ["Quelqu'un ne répond plus ?", "Après 40 secondes, un bouton permet de continuer sans cette personne."],
     ["On peut arriver en cours de partie ?", "Oui, entre deux questions. Tu auras aussi une question sur toi."],
   ],
+}, {
+  id: "quiz", name: "Quiz DOGaming", title: "Les règles du Quiz DOGaming",
+  pitch: "Une question pour tout le monde. Si tu connais la réponse, écris-la. Sinon, demande des choix, mais tu marqueras moins. Aucun chrono, aucun hasard : le plus fort gagne.",
+  steps: [
+    ["L'hôte règle la partie", "10, 20 ou 30 questions, le niveau et les thèmes : LoL, manga, JoJo, foot, cinéma et bien d'autres."],
+    ["Tout le monde répond", "En même temps, chacun avec l'aide qu'il veut. Une réponse envoyée ne se change plus."],
+    ["Le site corrige", "Dès que tout le monde a répondu, la bonne réponse s'affiche avec les points de chacun."],
+    ["On enchaîne", "L'hôte lance la question suivante. À la fin, le meilleur score gagne, et les ex æquo gagnent ensemble."],
+  ],
+  rolesTitle: "Les trois façons de répondre", rolesIntro: "Tu choisis à chaque question. Une fois les choix demandés, tu ne peux plus revenir en arrière.",
+  roles: [
+    { dog: 2, name: "Cash", text: "Tu écris la réponse, sans aide. Les accents, les majuscules et les petites fautes de frappe ne comptent pas.", points: "5 points." },
+    { dog: 5, name: "Carré", text: "Le site te montre quatre réponses, une seule est bonne.", points: "3 points." },
+    { dog: 9, name: "Duo", text: "Il n'en reste que deux. Une chance sur deux si tu ne sais vraiment pas.", points: "1 point." },
+  ],
+  more: [["D'où viennent les questions", "Les questions de culture viennent d'OpenQuizzDB.org, sous licence CC BY-SA 4.0. Elles ont été triées : les plus datées et les fausses ont été retirées, et la ponctuation nettoyée.\nCelles de LoL, manga, JoJo, jeux vidéo et une partie du foot sont faites maison."]],
+  points: [["Bonne réponse en Cash", 5], ["Bonne réponse en Carré", 3], ["Bonne réponse en Duo", 1]],
+  questions: [
+    ["La vitesse compte ?", "Non, jamais. Prends ton temps."],
+    ["Le site a refusé ma réponse alors qu'elle est bonne ?", "L'hôte peut toucher « Compter juste » à côté de ta réponse. Tu reçois tes 5 points."],
+    ["La question est fausse ?", "L'hôte touche « Question fausse ? ». Ses points sont retirés à tout le monde et elle ne sortira plus jamais."],
+    ["Quelqu'un ne répond plus ?", "S'il est parti, ou après une minute, un bouton permet de continuer sans lui."],
+    ["On peut arriver en cours de partie ?", "Oui, à tout moment, avec 0 point. On peut aussi partir quand on veut."],
+    ["La même question peut revenir ?", "Pas avant longtemps : le site garde la liste de celles déjà posées et sort d'abord les nouvelles."],
+  ],
 }];

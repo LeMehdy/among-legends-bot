@@ -1,0 +1,12 @@
+config/quiz.json.gz contient des questions tirées d'OpenQuizzDB : https://www.openquizzdb.org/
+Auteurs et contributeurs : ceux d'OpenQuizzDB (projet de Philippe Bresoux).
+Copie utilisée : https://github.com/Zeuh/OpenQuizzDB, version a16819964d171e40e6652368fc562f3bd27d0c5b.
+
+Licence : Creative Commons Attribution - Partage dans les mêmes conditions 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/deed.fr
+
+Modifications faites pour DOGaming (scripts/build_quiz.py) : choix d'une partie des quiz, rangement par thèmes, retrait des
+questions datées, fausses ou impossibles sans les choix, nettoyage de la ponctuation et des caractères abîmés.
+
+Ce fichier de questions reste sous licence CC BY-SA 4.0. Les questions de config/quiz-maison.yaml ont été écrites pour
+DOGaming et n'en font pas partie.

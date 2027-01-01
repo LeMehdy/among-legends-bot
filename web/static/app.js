@@ -11,9 +11,10 @@ import { createQuiz } from "./quiz.js";
 import { closeWheel, moodWheel, pop } from "./react.js";
 import { RULES } from "./rules.js";
 import { createSlots } from "./slots.js";
+import { createTrivia } from "./trivia.js";
 
 const $ = id => document.getElementById(id);
-let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, bomb = null, quiz = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
+let as = null, quiet = false, me = null, socket = null, state = null, retry = 0, retryTimer = 0, lostTimer = 0, lostSaid = false, stateAt = 0, drawn = {}, dial = null, picker = null, ladder = null, bomb = null, quiz = null, trivia = null, shownSheet = null, met = new Set(), failTimer = 0, seat = null, shownSection = null;
 try { seat = JSON.parse(sessionStorage.seat || "null"); } catch { /* stockage bloqué */ }
 
 // ── Outils ───────────────────────────────────────────────────────────────
@@ -201,14 +202,14 @@ async function drawBest() {
 function drawRoom() {
   if (!$("room-head")) {
     clear(el("section", { id: "scene" }, el("div", { id: "room-head" }), el("div", { id: "latest", "aria-live": "polite" }), el("div", { id: "players" }), el("div", { id: "crew", class: "row" })), el("div", { id: "sound-slot", class: "slot" }),
-      ...["results", "picker", "sheet", "dial", "ladder", "bomb", "quiz", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
+      ...["results", "picker", "sheet", "dial", "ladder", "bomb", "quiz", "trivia", "actions", "board", "cards", "sheets", "inbox"].map(id => el("div", { id, class: "slot stack" })), el("div", { class: "foot" }, el("div", { id: "exits", class: "row" }), el("div", { id: "side" })), el("div", { id: "test-tools" }));
     // Dans un jeu sans voix, il ne reste de ce bloc que « Cacher l'écran ».
     (state.calm ? $("side") : $("sound-slot")).append($("sound"));
-    drawn = {}; dial = null; picker = null; ladder = null; bomb = null; quiz = null; shownSheet = undefined; met = new Set(state.players.map(p => p.id));
+    drawn = {}; dial = null; picker = null; ladder = null; bomb = null; quiz = null; trivia = null; shownSheet = undefined; met = new Set(state.players.map(p => p.id));
   }
   const secret = alerts.isHidden(), waiting = state.phase === "Lobby", chosen = state.actions.find(a => a.fields.some(f => f.look === "map"));
   setWorld(state.game_id || state.game.toLowerCase().replaceAll(" ", "-"));
-  $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial || state.ladder || state.bomb || state.quiz ? " compact" : ""}`;
+  $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial || state.ladder || state.bomb || state.quiz || state.trivia ? " compact" : ""}`;
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
     el("h1", {}, game), el("div", { class: "row" }, el("strong", { class: "phase" }, phase === "Lobby" ? "Salon" : phase), timed && el("strong", { id: "clock", class: "phase" })), intro && el("p", { class: "bubble" }, intro)]);
@@ -252,11 +253,12 @@ function drawRoom() {
   drawLadder(secret ? null : state.ladder);
   drawBomb(secret ? null : state.bomb);
   drawQuiz(secret ? null : state.quiz);
+  drawTrivia(secret ? null : state.trivia);
   zone("board", state.board, board => board && drawBoard(board));
   zone("cards", state.cards, cards => secret ? null : cards.map(card => { const role = RULES.find(game => game.id === state.game_id)?.roles.find(one => card.title.includes(one.name)), text = [el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields)];
     return role ? el("article", { class: `panel secret r${role.dog}` }, el("div", {}, el("img", { src: `/static/art/dog${role.dog}.png`, alt: "" })), el("div", { class: "stack" }, text)) : el("article", { class: "panel" }, text); }));
   // Sortir du salon ne doit pas ressembler à jouer : ces boutons vont tout en bas.
-  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !leaves(a) && !a.fields.some(f => ["ladder", "bomb", "quiz"].includes(f.look)));
+  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !leaves(a) && !a.fields.some(f => ["ladder", "bomb", "quiz", "trivia"].includes(f.look)) && !(state.trivia && a.kind === "primary" && a.id !== "join"));
   zone("actions", rest, actions => { if (secret || !actions.length) return null; const forms = actions.filter(a => a.fields.length), plain = actions.filter(a => !a.fields.length);
     return [forms.length > 0 && el("div", { class: "forms" }, forms.map(a => drawAction(a))), plain.length > 0 && el("div", { class: "go" }, plain.map(a => drawAction(a)))]; });
   zone("exits", state.actions.filter(leaves), actions => actions.map(a => drawAction(a)));
@@ -323,6 +325,18 @@ function drawQuiz(data) {
     show("quiz");
   }
   quiz.update(data, dogs(state.players.map(p => p.name)));
+}
+
+// Le bouton « Question suivante » est dans la correction : sinon il passerait sous la liste des joueurs.
+function drawTrivia(data) {
+  if (!data) { trivia = null; $("trivia").replaceChildren(); return; }
+  if (!trivia) {
+    const code = state.code, viewer = as;
+    trivia = createTrivia((action, values) => api(`/api/rooms/${code}/act`, { action, as: viewer, tool: false, data: values }).catch(error => { fail(error.message); throw error; }));
+    $("trivia").replaceChildren(trivia.node);
+    show("trivia");
+  }
+  trivia.update(data, dogs(state.players.map(p => p.name)), state.actions.find(a => a.kind === "primary" && a.id !== "join"));
 }
 
 // La bombe garde son élément pendant toute la manche : sur téléphone, le clavier reste ouvert.
