@@ -221,9 +221,13 @@ function drawRoom() {
   const secret = alerts.isHidden(), waiting = state.phase === "Lobby", chosen = state.actions.find(a => a.fields.some(f => f.look === "map"));
   setWorld(state.game_id || state.game.toLowerCase().replaceAll(" ", "-"));
   $("scene").className = `scene${waiting ? " waiting" : ""}${state.dial || state.ladder || state.bomb || state.quiz || state.trivia || Object.keys(BOARDS).some(key => state[key]) ? " compact" : ""}`;
+  // Son rôle secret passe avant tout ; après la game, la voix ne sert plus et descend.
+  const voiced = !state.calm, soon = state.elapsed !== null || state.phase === "Draft";
+  $("main").classList.toggle("roled", voiced && soon && state.cards.length > 0);
+  $("main").classList.toggle("ended", voiced && !waiting && !soon);
   zone("test-tools", state.test ? [state.test, state.players.map(p => [p.id, p.name])] : null, data => data && drawTest(...data));
   zone("room-head", [state.game, state.phase, state.intro, state.elapsed !== null], ([game, phase, intro, timed]) => [
-    el("h1", {}, game), el("div", { class: "row" }, el("strong", { class: "phase" }, phase === "Lobby" ? "Salon" : phase), timed && el("strong", { id: "clock", class: "phase" })), intro && el("p", { class: "bubble" }, intro)]);
+    el("h1", {}, game), el("div", { class: "row" }, !timed && el("strong", { class: "phase" }, phase === "Lobby" ? "Salon" : phase), timed && el("strong", { id: "clock", class: "phase" })), intro && el("p", { class: "bubble" }, intro)]);
   clock();
   // En grand : la phrase choisie par le jeu, sinon le dernier ordre reçu pendant une partie chronométrée. Une fiche se suffit à elle-même.
   const big = state.sheet || (state.circle && !state.scores) ? null : state.headline ?? (state.elapsed !== null ? state.messages[0]?.text || "En attente du prochain ordre." : null);
@@ -233,10 +237,11 @@ function drawRoom() {
     const [first, ...rest] = state.headline ? text.split("\n") : [text];
     return el("div", { class: "order" }, el("div", { class: image ? "pictured" : null }, image && el("img", { src: `/static/art/${image}.png`, alt: "" }), el("p", { class: "latest" }, first)), rest.length > 0 && el("p", { class: "after" }, rest.join("\n")));
   });
-  zone("players", [state.players, state.size, waiting], ([players, size, room]) => { const dog = dogs(players.map(p => p.name)); return el("ul", { class: "pack", "aria-label": `Joueurs, ${players.length} sur ${size}` }, players.map(p => {
+  const playing = $("scene").classList.contains("compact"); // pendant le jeu, chaque ligne gagnée remonte le plateau
+  zone("players", [state.players, state.size, waiting, playing], ([players, size, room, tight]) => { const dog = dogs(players.map(p => p.name)); return el("ul", { class: "pack", "aria-label": `Joueurs, ${players.length} sur ${size}` }, players.map(p => {
     const fresh = !met.has(p.id); met.add(p.id);
-    return el("li", { class: `${p.online ? "" : "away"}${fresh ? " fresh" : ""}` }, dog(p.name), el("strong", {}, p.name), [...p.tags.filter(tag => tag !== "Simulé"), ...(p.online ? [] : ["Absent"])].map(tag => el("span", {}, tag)));
-  }), room && Array.from({ length: Math.min(size - players.length, 3) }, () => el("li", { class: "free-seat" }, el("i"), el("span", {}, "Libre")))); });
+    return el("li", { class: `${p.online ? "" : "away"}${fresh ? " fresh" : ""}` }, dog(p.name), el("strong", {}, p.name), [...p.tags.filter(tag => tag !== "Simulé" && !(tight && tag === "Hôte")), ...(p.online ? [] : ["Absent"])].map(tag => el("span", {}, tag)));
+  }), room && Array.from({ length: Math.min(size - players.length, 3, Math.max(1, 6 - players.length)) }, () => el("li", { class: "free-seat" }, el("i"), el("span", {}, "Libre")))); });
   const joined = !state.actions.some(a => a.id === "join"), viewer = state.players.find(p => String(p.id) === as)?.name || me.name;
   keepSeat(joined && state.players.some(p => p.name === viewer) ? { code: state.code, as, game: state.game } : null);
   zone("crew", [waiting && !state.test && state.players.length < state.size ? me.invite : null, state.reactions?.length ? [state.reactions, dogOf(state.players.map(p => p.name), viewer)] : null, state.code, state.actions.some(a => a.ready === false)], ([invite, moods, code, short]) => {
@@ -272,7 +277,7 @@ function drawRoom() {
   zone("cards", state.cards, cards => secret ? null : cards.map(card => { const role = RULES.find(game => game.id === state.game_id)?.roles.find(one => card.title.includes(one.name)), text = [el("h2", {}, card.title), el("p", {}, card.text), fields(card.fields)];
     return role ? el("article", { class: `panel secret r${role.dog}` }, el("div", {}, el("img", { src: `/static/art/dog${role.dog}.png`, alt: "" })), el("div", { class: "stack" }, text)) : el("article", { class: "panel" }, text); }));
   // Sortir du salon ne doit pas ressembler à jouer : ces boutons vont tout en bas.
-  const leaves = a => a.kind === "danger" || a.id === "leave", rest = state.actions.filter(a => a !== chosen && !own.has(a.id) && !leaves(a) && !a.fields.some(f => ["ladder", "bomb", "quiz", "trivia"].includes(f.look)) && !(state.trivia && a.kind === "primary" && a.id !== "join"));
+  const leaves = a => a.kind === "danger" || ["leave", "claim_host"].includes(a.id), rest = state.actions.filter(a => a !== chosen && !own.has(a.id) && !leaves(a) && !a.fields.some(f => ["ladder", "bomb", "quiz", "trivia"].includes(f.look)) && !(state.trivia && a.kind === "primary" && a.id !== "join"));
   zone("actions", rest, actions => { if (secret || !actions.length) return null; const forms = actions.filter(a => a.fields.length), plain = actions.filter(a => !a.fields.length);
     return [forms.length > 0 && el("div", { class: "forms" }, forms.map(a => drawAction(a))), plain.length > 0 && el("div", { class: "go" }, plain.map(a => drawAction(a)))]; });
   zone("evening", secret ? null : state.evening, drawEvening);

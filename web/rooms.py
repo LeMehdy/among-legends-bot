@@ -301,6 +301,15 @@ class PartyGame(RoomGame):
     def _ranking(self) -> list[list]:
         return sorted(self.players, key=lambda p: (-self.total.get(p[0], 0), p[1]))
 
+    def _champions(self) -> str:
+        """Annonce de la fin : le ou les premiers du classement."""
+        scores = {name: self.total.get(uid, 0) for uid, name in self._ranking()}
+        best = max(scores.values())
+        if min(scores.values()) == best and len(scores) > 1:
+            return "Égalité parfaite !"
+        first = [name for name, points in scores.items() if points == best]
+        return f"{together(first)} gagne{'nt' if len(first) > 1 else ''} la partie !"
+
     def _count_points(self, points: dict[int, int]) -> None:
         for uid, gained in points.items():
             self.total[uid] = self.total.get(uid, 0) + gained

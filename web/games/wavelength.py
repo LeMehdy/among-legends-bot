@@ -118,7 +118,7 @@ class Wavelength(PartyGame):
             return f"Les {TEAM_NAMES[1 - self.turn]} parient : la cible est-elle à gauche ou à droite du curseur ?"
         if self.phase == "result":
             return "Partie finie ! Une autre ?" if self._match_done else "La cible est dévoilée."
-        return "Partie terminée. Voici le classement final. L'hôte peut relancer une partie avec tout le monde."
+        return self._champions()
 
     def _headline(self, user_id: int) -> str | None:
         if self.phase == "clue" and user_id == self.psychic:

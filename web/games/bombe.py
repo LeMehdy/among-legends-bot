@@ -80,7 +80,7 @@ class BombParty(PartyGame):
             return "Tu regardes cette manche. Tu pourras jouer la suivante." if user_id not in self.seats else "Tu n'as plus de vie. Regarde qui va craquer !" if user_id in self.out else "Un mot ne sert qu'une fois. Les accents ne comptent pas."
         if self.phase == "result":
             return "La manche est finie."
-        return "Partie terminée. L'hôte peut relancer une partie."
+        return self._champions()
 
     def _players(self):
         return [{"id": uid, "name": name, "tags": self._tags(uid)} for uid, name in self.players]

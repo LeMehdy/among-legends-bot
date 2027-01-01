@@ -139,7 +139,7 @@ class WordImpostor(PartyGame):
         if self.phase == "result":
             return f"Manche {self.number} terminée. Un nouveau joueur peut entrer avant la suivante."
         if self.phase == "over":
-            return "Partie terminée. Voici le classement final. L'hôte peut relancer une partie avec tout le monde."
+            return self._champions()
         lines = [self.news, f"Thème : {self.theme}." + (" Un SadDoggo se cache parmi vous." if self._holder(SADDOGGO) is not None and self._holder(SADDOGGO) not in self.out else "")]
         if self.phase == "clues":
             lines.append(f"C'est à {self._name(self.queue[0][0])} de donner un indice.")

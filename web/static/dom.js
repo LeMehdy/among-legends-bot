@@ -7,7 +7,8 @@ export function el(tag, props = {}, ...children) {
     else if (key.startsWith("on")) node[key] = value;
     else node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false));
+  // Espace insécable devant la ponctuation double : « : » ne part jamais seul à la ligne.
+  node.append(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false).map(child => typeof child === "string" ? child.replace(/ (?=[:!?;»])/g, "\u00a0").replace(/« /g, "«\u00a0") : child));
   return node;
 }
 export const calmMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

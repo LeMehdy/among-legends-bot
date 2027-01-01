@@ -303,7 +303,7 @@ class AmongLegends(RoomGame):
                 out.append(action("cancel", "Annuler la partie", kind="danger", confirm="Annuler la partie ? Personne ne marquera de points."))
             else:
                 claimed = user_id in game._host_claims
-                out.append(action("claim_host", "Remplacer l'hôte", note="Ta demande est notée. Il faut qu'un autre joueur clique aussi." if claimed else "Si l'hôte est absent, deux joueurs qui cliquent suffisent."))
+                out.append(action("claim_host", "Hôte absent ? Le remplacer", note="Ta demande est notée. Il faut qu'un autre joueur clique aussi." if claimed else None))
         return out
 
     def _in_game_actions(self, user_id, now):

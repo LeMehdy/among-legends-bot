@@ -79,9 +79,7 @@ class Tarot(PartyGame):
         if self.phase == "lobby":
             return "Le vrai tarot, de 3 à 5. S'il manque du monde, des robots s'assoient à table."
         if self.phase == "over":
-            best = max(self.total.get(uid, 0) for uid in self.people())
-            first = [name for uid, name in self.players if self.total.get(uid, 0) == best]
-            return f"{together(first)} gagne{'nt' if len(first) > 1 else ''} la partie !"
+            return self._champions()
         return None if self._joined(user_id) else "Tu regardes cette partie. Tu pourras t'asseoir à la prochaine donne."
 
     def _side(self, uid: int) -> str:

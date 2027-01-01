@@ -41,6 +41,10 @@ def load_questions() -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+def _found(found: int, asked: int, cash: int) -> str:
+    return f"{found} sur {asked}" + (f", dont {cash} en Cash" if cash else "")
+
+
 class Quiz(PartyGame):
     game_id = "quiz"
     game_name = "Quiz DOGaming"
@@ -84,7 +88,7 @@ class Quiz(PartyGame):
         view = {"phase": self.LABELS[self.phase], "intro": self._intro(user_id), "calm": True, "elapsed": None, "players": self._players(), "size": self.MAX_PLAYERS, "cards": [],
                 "actions": self._actions(user_id), "trivia": self._trivia(user_id)}
         if self.phase == "over":
-            view["scores"] = [{"name": name, "total": self.total.get(uid, 0), "detail": f"{self.found.get(uid, 0)} sur {self.asked.get(uid, 0)}, dont {self.cash.get(uid, 0)} en Cash", "lines": []} for uid, name in self._ranking()]
+            view["scores"] = [{"name": name, "total": self.total.get(uid, 0), "detail": _found(self.found.get(uid, 0), self.asked.get(uid, 0), self.cash.get(uid, 0)), "lines": []} for uid, name in self._ranking()]
             view["table"], view["notes"] = None, []
         return view
 
@@ -335,7 +339,7 @@ class Quiz(PartyGame):
         history = []
         for item in await (await db.execute("SELECT * FROM quiz_games ORDER BY id DESC LIMIT 12")).fetchall():
             players = await (await db.execute("SELECT * FROM quiz_players WHERE game_id=? ORDER BY points DESC,name", (item["id"],))).fetchall()
-            history.append({"date": item["played_at"] * 1000, "won": True, "title": f"{item['questions']} question{'s' if item['questions'] > 1 else ''}", "players": [{"name": p["name"], "role": f"{p['found']} sur {p['asked']}, dont {p['cash']} en Cash", "points": p["points"]} for p in players]})
+            history.append({"date": item["played_at"] * 1000, "won": True, "title": f"{item['questions']} question{'s' if item['questions'] > 1 else ''}", "players": [{"name": p["name"], "role": _found(p['found'], p['asked'], p['cash']), "points": p["points"]} for p in players]})
         return {"game": cls.game_name, "season": "Classement", "unit": "Parties", "board": [{**dict(row), "me": row["user_id"] == user_id} for row in rows], "history": history}
 
     @classmethod

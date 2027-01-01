@@ -176,7 +176,7 @@ class UltimateBravery(PartyGame):
                 "playing": "Jouez votre tirage jusqu'au bout. Revenez ici après la game.",
                 "declare": f"{'Victoire' if self.won else 'Défaite'} ! Dites si vous avez respecté votre tirage.",
                 "result": f"{'Victoire' if self.won else 'Défaite'} ! Changez de rôle ou de difficulté si vous voulez, puis relancez un tirage.",
-                "over": "Partie terminée. Voici le classement final. L'hôte peut relancer une partie avec tout le monde."}[self.phase]
+                "over": self._champions()}[self.phase]
 
     def _headline(self, build) -> str | None:
         return f"{build['champion']['name']}, {ROLES[build['role']]}" if build else None

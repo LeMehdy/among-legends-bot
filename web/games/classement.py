@@ -94,7 +94,7 @@ class BlindRanking(PartyGame):
             return "Une place choisie ne se change plus." if user_id in self.seats else "Tu regardes ce duel. Les classements s'affichent à la fin."
         if self.phase == "result":
             return "Les classements sont dévoilés."
-        return "Partie terminée. L'hôte peut relancer une partie."
+        return self._champions()
 
     def _players(self):
         rows = []

@@ -82,7 +82,7 @@ class KnowMe(PartyGame):
             return "Tu peux changer d'avis tant que tout le monde n'a pas répondu." if self._joined(user_id) else "Tu regardes cette question."
         if self.phase == "result":
             return "C'était la dernière question !" if not self.queue else f"Il reste {len(self.queue)} question{'s' if len(self.queue) > 1 else ''}."
-        return "Partie terminée. L'hôte peut relancer une partie."
+        return self._champions()
 
     def _players(self):
         rows = []
