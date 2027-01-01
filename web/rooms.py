@@ -27,7 +27,7 @@ class Message:
 
 
 def field(name: str, label: str, options=None, value=None, *, multiple=False, **extra) -> dict[str, Any]:
-    """Champ d'une action : une liste si `options` est donné ([(valeur, libellé)]), des cases à cocher avec `multiple` (au moins une, sauf avec `optional`), un texte sinon."""
+    """Champ d'une action : une liste si `options` est donné ([(valeur, libellé)]), des cases à cocher avec `multiple` (au moins une, sauf avec `optional`), un texte sinon (qui peut rester vide avec `optional`)."""
     data = {"name": name, "label": label, "type": "text" if options is None else "checks" if multiple else "select", "value": value, **extra}
     if options is not None:
         data["options"] = [[str(key), text] for key, text in options]
@@ -37,6 +37,11 @@ def field(name: str, label: str, options=None, value=None, *, multiple=False, **
 def action(action_id: str, label: str, *, kind="plain", note=None, confirm=None, fields=()) -> dict[str, Any]:
     """Bouton ou petit formulaire. `kind` vaut primary, plain ou danger."""
     return {"id": action_id, "label": label, "kind": kind, "note": note, "confirm": confirm, "fields": list(fields)}
+
+
+def together(names: list[str]) -> str:
+    """« Nox », « Nox et Kiwi », « Nox, Kiwi et Ami »."""
+    return " et ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else "".join(names)
 
 
 def remove_action(gone: list[tuple[int, str]]) -> dict[str, Any]:
@@ -63,6 +68,9 @@ def check_action(offered: list[dict[str, Any]], action_id: str, data: dict[str, 
             if not isinstance(value, list) or not value or any(choice not in known for choice in value):
                 raise ActionError(f"Coche au moins une case : {item['label']}")
             values[item["name"]] = [key for key in known if key in value]
+            continue
+        if item.get("optional") and value in (None, ""):
+            values[item["name"]] = ""
             continue
         if not isinstance(value, str) or not value.strip():
             raise ActionError(f"Il manque une réponse : {item['label']}")
@@ -127,6 +135,7 @@ class RoomGame(ABC):
         ladder (classement à l'aveugle, voir web/static/ladder.js),
         dial (cadran à curseur, voir web/static/dial.js),
         bomb (Bomb Party, voir web/static/bomb.js),
+        sketch (dessin à deviner, voir web/static/sketch.js),
         trivia (Cash, Carré ou Duo, voir web/static/trivia.js),
         quiz (question à quatre réponses, voir web/static/quiz.js),
         calm (vrai pour un jeu sans voix ni son), scores [{name, total, detail, lines}], table {title, head, rows}, notes [{title, text}].
@@ -165,7 +174,14 @@ class RoomGame(ABC):
         raise ActionError("Ce jeu n'a pas d'outils de test.")
 
     def live(self, user_id: int, value: Any, now: float) -> dict[str, Any] | None:
-        """Geste continu envoyé pendant qu'un joueur bouge quelque chose. Renvoie ce que les autres doivent voir tout de suite, ou None s'il est refusé."""
+        """Geste continu envoyé pendant qu'un joueur bouge quelque chose. Renvoie ce que les autres doivent voir tout de suite, ou None s'il est refusé.
+
+        Une page lente ne reçoit que le dernier geste. Avec `every: True`, elle les reçoit tous, dans l'ordre.
+        """
+        return None
+
+    def scene(self, user_id: int, now: float) -> dict[str, Any] | None:
+        """Envoyé comme un geste en direct, une seule fois, à une page qui arrive : ce qui s'est accumulé avant elle."""
         return None
 
     @classmethod

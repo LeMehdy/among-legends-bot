@@ -8,5 +8,6 @@ export const GAMES = {
   "classement": "Placez dix noms de 1 à 10 sans connaître la suite",
   "bombe": "Trouve un mot avant que la bombe explose",
   "connais": "Qui connaît vraiment qui ?",
+  "dessin": "Dessine un mot, la meute doit le deviner",
   "quiz": "Cash, Carré ou Duo : réponds sans aide pour marquer plus",
 };

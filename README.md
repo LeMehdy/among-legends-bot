@@ -41,6 +41,7 @@ Ouvre ensuite <http://localhost:8080>. Le code d'invitation demandé à l'inscri
 - **Cartes de Wavelength** : une ligne « gauche / droite » par carte dans `config/wavelength.yaml`.
 - **Classement à l'aveugle** : les vrais top 10, avec leur source et leur date, sont dans `config/tops.yaml` ; les questions d'avis dans `config/avis.yaml`.
 - **Tu me connais ?** : une ligne « question | quatre réponses » dans `config/connais.yaml`. Les thèmes 18+, décochés par défaut, sont dans `config/connais-adultes.yaml`.
+- **Gribouille** : les mots à dessiner sont dans `config/dessin.yaml`, séparés par des virgules. Le dessin passe en direct par la connexion du salon (`live` et `scene` dans `web/rooms.py`).
 - **Quiz DOGaming** : nos questions sont dans `config/quiz-maison.yaml`, une par ligne. Les autres, dans `config/quiz.json.gz`, viennent d'OpenQuizzDB (CC BY-SA 4.0, voir `config/quiz-LICENCE.txt`) et sont triées par `scripts/build_quiz.py` ; `scripts/quiz-retirees.txt` liste celles écartées à la main.
 - **Mots de Bomb Party** : `config/mots.txt.gz`, fabriqué par `scripts/build_words.py` depuis le dictionnaire de Grammalecte (MPL 2.0, voir `config/mots-LICENCE.txt`).
 - **Ultimate Bravery** : le site récupère tout seul les champions, objets et runes du dernier patch chez Riot et les garde dans `lol.json`, à côté de sa base. Sans Internet, il utilise la copie livrée dans `config/lol.json` ; `python -m web.games.lol_data` la met à jour. DOGaming n'est ni approuvé ni parrainé par Riot Games.

@@ -61,7 +61,7 @@ class Client:
     viewer: int = 0  # joueur affiché : soi-même, ou un joueur simulé dans sa partie de test
     gestures: tuple[int, int] = (0, 0)  # seconde en cours, gestes reçus pendant cette seconde
     reacted: float = 0.0
-    outbox: dict | None = None  # dernier geste d'un autre joueur, pas encore envoyé
+    outbox: list[dict] = field(default_factory=list)  # gestes des autres joueurs, pas encore envoyés
     sender: asyncio.Task | None = None
 
 
@@ -393,11 +393,17 @@ class Site:
         shown = room.game.live(client.viewer, data.get("live"), now) if isinstance(data, dict) else None
         if shown is None:
             return
+        every = shown.pop("every", False)
         for other in self.clients:
             if other.room == room.code and other is not client:
-                other.outbox = {"type": "live", **shown}
-                if other.sender is None or other.sender.done():
-                    other.sender = asyncio.create_task(self._flush(other))
+                self._push(other, shown, every)
+
+    def _push(self, client: Client, shown: dict, every: bool) -> None:
+        if not every:
+            client.outbox.clear()
+        client.outbox.append({"type": "live", **shown})
+        if client.sender is None or client.sender.done():
+            client.sender = asyncio.create_task(self._flush(client))
 
     def _react(self, client: Client, room: Room, kind: Any, now: float) -> None:
         """Le chien d'un joueur surgit chez les autres. Rien n'est gardé."""
@@ -418,9 +424,8 @@ class Site:
             pass  # une réaction manquée n'est pas renvoyée
 
     async def _flush(self, client: Client) -> None:
-        """Une page lente saute des étapes au lieu de prendre du retard."""
-        while client.outbox is not None:
-            shown, client.outbox = client.outbox, None
+        while client.outbox:
+            shown = client.outbox.pop(0)
             try:
                 await asyncio.wait_for(client.ws.send_json(shown), 5)
             except (ConnectionError, RuntimeError, asyncio.TimeoutError):
@@ -429,6 +434,8 @@ class Site:
     async def _announce(self, client: Client) -> None:
         room = self.rooms.get(client.room or "")
         await (self.publish(room) if room else self._send(client))
+        if room and self.open_room(room.code, client.account) and (shown := room.game.scene(client.viewer, self.clock())):
+            self._push(client, shown, every=False)  # ce qui attendait est déjà dedans
 
     def app(self) -> web.Application:
         app = web.Application(middlewares=[guard], client_max_size=16 * 1024)

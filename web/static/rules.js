@@ -225,4 +225,27 @@ export const RULES = [{
     ["On peut arriver en cours de partie ?", "Oui, à tout moment, avec 0 point. On peut aussi partir quand on veut."],
     ["La même question peut revenir ?", "Pas avant longtemps : le site garde la liste de celles déjà posées et sort d'abord les nouvelles."],
   ],
+}, {
+  id: "dessin", name: "Gribouille", title: "Les règles de Gribouille",
+  pitch: "Chacun son tour, tu dessines un mot et la meute essaie de le deviner. Plus c'est moche, plus c'est drôle.",
+  steps: [
+    ["L'hôte règle la partie", "Le nombre de dessins chacun, le temps, les thèmes, et vos mots à vous si vous voulez."],
+    ["Tu choisis ton mot", "Trois mots s'affichent pour toi seul. Tu as 15 secondes, sinon le site choisit."],
+    ["Tu dessines, ils devinent", "Ton dessin apparaît en direct chez tout le monde. Des lettres se dévoilent peu à peu."],
+    ["On révèle le mot", "Les points tombent, tu peux donner un cœur au dessin, et c'est au suivant."],
+  ],
+  rolesTitle: "Dans chaque dessin", rolesIntro: "Écrire ou parler du mot dans le dessin, c'est tricher.",
+  roles: [
+    { dog: 3, name: "Le dessinateur", text: "Crayon, gomme, pot de peinture, 18 couleurs et 5 épaisseurs. Pas de lettres, pas de chiffres.", points: "Jusqu'à 5 points, selon la part des joueurs qui trouvent." },
+    { dog: 5, name: "Ceux qui cherchent", text: "Écris autant de réponses que tu veux. Les accents, les articles et le pluriel ne comptent pas. Si tu brûles, le site te le dit à toi seul.", points: "5 points pour le premier, 4, 3, puis 2." },
+    { dog: 9, name: "Ceux qui savent", text: "Une fois le mot trouvé, tes messages ne se voient plus qu'entre ceux qui l'ont aussi.", points: "Tes points sont déjà gagnés." },
+  ],
+  more: [["L'exposition", "À la fin, tous les dessins de la partie s'affichent et tu peux garder tes préférés en image. Celui qui a reçu le plus de cœurs est le crayon préféré de la meute."]],
+  points: [["Premier à trouver", 5], ["Deuxième", 4], ["Troisième", 3], ["Les suivants", 2], ["Dessinateur, si tout le monde trouve", 5]],
+  questions: [
+    ["On peut ajouter nos mots ?", "Oui, dans les réglages du salon, séparés par des virgules. Un des vôtres est proposé à chaque dessin tant qu'il en reste."],
+    ["Le dessinateur est parti ?", "Son tour passe au suivant, ou le mot est révélé s'il avait commencé."],
+    ["On peut arriver en cours de partie ?", "Oui, tu peux deviner tout de suite et tu dessineras à la fin du tour."],
+    ["Et sur téléphone ?", "Ça marche avec le doigt. L'écran ne défile pas pendant que tu dessines sur la feuille."],
+  ],
 }];
